@@ -55,10 +55,9 @@ export const MaxStatsCard: React.FC<MaxStatsCardProps> = ({ category, timePeriod
         const { data } = await supabase.from('workouts').select(sel).not('total_score', 'is', null).not('week', 'is', null);
         rows = data || [];
       } else if (category === 'FOOD') {
-        const sel = isMonthly ? 'date, food_rating' : 'week, food_rating';
-        let query = supabase.from('workouts').select(sel).not('food_rating', 'is', null);
-        if (!isMonthly) query = query.not('week', 'is', null);
-        const { data } = await query;
+        const { data } = isMonthly
+          ? await supabase.from('workouts').select('date, food_rating').not('food_rating', 'is', null)
+          : await supabase.from('workouts').select('week, food_rating').not('food_rating', 'is', null).not('week', 'is', null);
         rows = data || [];
       } else if (CARDIO_MAP[category]) {
         // Fetch all cardio + exercises, filter by name in JS (same as Analytics page)
