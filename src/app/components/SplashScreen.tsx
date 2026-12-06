@@ -103,9 +103,9 @@ const SplashScreen: React.FC<Props> = ({ onComplete }) => {
 
     // Timeline (ms):
     // 0 - 240:     Single crisp black ring
-    // 240 - 1140:  Horizontal split (1 circle -> 2 circles with fibrous bridge)
-    // 1140 - 2280: Two clean black rings spin 330 deg around each other
-    // 2280 - 3200: Merge back into 1 circle along the new 330-deg angle
+    // 240 - 1140:  Diagonal split from high-left to down-right (+38 deg)
+    // 1140 - 2280: Two clean black rings orbit +284 deg to the down-left / high-right axis (-38 deg)
+    // 2280 - 3200: Merge back into 1 circle from down-left to high-right
     // 3160 - 3680: Single ring dissolves while KINÉ text fades in
     // 3680 - 4180: KINÉ text holds cleanly
     // 4180+:       Fade out splash screen to reveal dashboard
@@ -139,11 +139,13 @@ const SplashScreen: React.FC<Props> = ({ onComplete }) => {
         const cx = size / 2;
         const cy = size / 2;
 
-        // 1 circle -> 2 separated circles -> 330 deg spin -> merge back into 1 circle
+        // Split out high-left <-> down-right (+38 deg), spin +284 deg -> merge down-left <-> high-right (-38 deg)
         const baseR = lerp(86, 62, twinFactor) * (1 + pDissolve * 0.12);
         const sep = twinFactor * baseR * 1.03;
         const blendK = 2 + 40 * Math.sin(twinFactor * Math.PI);
-        const tilt = pSpin * ((330 * Math.PI) / 180);
+        const startTilt = (38 * Math.PI) / 180;
+        const spinSweep = (284 * Math.PI) / 180;
+        const tilt = startTilt + pSpin * spinSweep;
 
         ctx.save();
         ctx.translate(cx, cy);
