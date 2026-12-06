@@ -129,7 +129,7 @@ useEffect(() => {
   const calendarDates = getCalendarDates();
 
   return (
-    <div className="-mt-2">
+    <div className="-mt-2" style={{ fontFamily: "'Archivo', sans-serif" }}>
       {showWeeklySummary && (
         <div className="mb-3" style={{ marginBottom: '10px' }}>
           <WeeklySummaryBar />

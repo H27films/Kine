@@ -29,6 +29,7 @@ export const WeightsCard: React.FC<WeightsCardProps> = ({
         backgroundColor: 'rgba(0,0,0,0.05)',
         borderLeft: '2px solid rgba(0,0,0,0.9)',
         boxShadow: '0 5px 12px rgba(0,0,0,0.08)',
+        fontFamily: "'Archivo', sans-serif",
       }}
       onClick={onToggle}
     >

@@ -621,7 +621,7 @@ export const LogWeights: React.FC<LogWeightsProps> = ({ onNavigate, showWeeklySu
   };
 
   return (
-    <div>
+    <div style={{ fontFamily: "'Archivo', sans-serif" }}>
 
       <WeeklyVolumeHeader
         weekTotal={thisWeekTotal}

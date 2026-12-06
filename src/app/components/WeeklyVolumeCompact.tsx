@@ -156,7 +156,7 @@ const WeeklyVolumeCompact: React.FC<WeeklyVolumeCompactProps> = ({ selectedWeekN
                   <span style={{ fontSize: '13px', fontWeight: 550, color: '#1a1a1a', fontFamily: "'Archivo', sans-serif" }}>
                     {Math.round(entry.totalWeight).toLocaleString()}
                   </span>
-                  <span style={{ fontSize: '8px', fontWeight: 500, color: 'rgba(26,26,26,0.4)', letterSpacing: '0.04em' }}>
+                  <span style={{ fontSize: '8px', fontWeight: 500, color: 'rgba(26,26,26,0.4)', letterSpacing: '0.04em', fontFamily: "'Archivo', sans-serif" }}>
                     KG
                   </span>
                 </span>
@@ -169,7 +169,7 @@ const WeeklyVolumeCompact: React.FC<WeeklyVolumeCompactProps> = ({ selectedWeekN
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', fontFamily: "'Archivo', sans-serif" }}>
       {/* BREAKDOWN header matching WEEKLY style */}
       <div style={{ display: 'flex', alignItems: 'center', marginBottom: '4px' }}>
         <span style={{

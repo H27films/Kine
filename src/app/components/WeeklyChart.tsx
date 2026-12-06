@@ -437,7 +437,7 @@ export const WeeklyChart: React.FC<WeeklyChartProps> = ({
   };
 
   return (
-    <div ref={outerRef}>
+    <div ref={outerRef} style={{ fontFamily: "'Archivo', sans-serif" }}>
       {/* ── Weekly heading ── */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.85rem' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
@@ -452,7 +452,7 @@ export const WeeklyChart: React.FC<WeeklyChartProps> = ({
             <ChevronRight size={22} color="#1a1a1a" />
           </button>
         </div>
-        <span style={{ fontSize: '0.95rem', fontWeight: 700, letterSpacing: '0.06em', color: '#1a1a1a', marginRight: '6px' }}>{weekLabel}</span>
+        <span style={{ fontSize: '0.95rem', fontWeight: 700, letterSpacing: '0.06em', color: '#1a1a1a', marginRight: '6px', fontFamily: "'Archivo', sans-serif" }}>{weekLabel}</span>
       </div>
 
       {/* ── Card ── */}
@@ -656,7 +656,7 @@ export const WeeklyChart: React.FC<WeeklyChartProps> = ({
                           })() : null}
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
                             <span style={{ fontSize: '13px', fontWeight: 550, color: '#1a1a1a', fontFamily: "'Archivo', sans-serif" }}>{entry.km.toFixed(1)}</span>
-                            <span style={{ fontSize: '8px', fontWeight: 500, color: 'rgba(26,26,26,0.4)', letterSpacing: '0.04em' }}>KM</span>
+                            <span style={{ fontSize: '8px', fontWeight: 500, color: 'rgba(26,26,26,0.4)', letterSpacing: '0.04em', fontFamily: "'Archivo', sans-serif" }}>KM</span>
                           </span>
                         </span>
                       </div>
@@ -677,7 +677,7 @@ export const WeeklyChart: React.FC<WeeklyChartProps> = ({
                           </span>
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
                             <span style={{ fontSize: '13px', fontWeight: 550, color: '#1a1a1a', fontFamily: "'Archivo', sans-serif" }}>{movementValue.toFixed(1)}</span>
-                            <span style={{ fontSize: '8px', fontWeight: 500, color: 'rgba(26,26,26,0.4)', letterSpacing: '0.04em' }}>KM</span>
+                            <span style={{ fontSize: '8px', fontWeight: 500, color: 'rgba(26,26,26,0.4)', letterSpacing: '0.04em', fontFamily: "'Archivo', sans-serif" }}>KM</span>
                           </span>
                         </div>
                       );
@@ -707,7 +707,7 @@ export const WeeklyChart: React.FC<WeeklyChartProps> = ({
     <span style={{ fontSize: '14px', fontWeight: 550, color: '#1a1a1a', fontFamily: "'Archivo', sans-serif" }}>
       {weightsStravaCalories.toLocaleString()}
     </span>
-    <span style={{ fontSize: '9px', fontWeight: 500, color: 'rgba(26,26,26,0.4)', letterSpacing: '0.04em' }}>
+    <span style={{ fontSize: '9px', fontWeight: 500, color: 'rgba(26,26,26,0.4)', letterSpacing: '0.04em', fontFamily: "'Archivo', sans-serif" }}>
       Kcal
     </span>
   </span>
@@ -720,7 +720,7 @@ export const WeeklyChart: React.FC<WeeklyChartProps> = ({
                   </span>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
                     <span style={{ fontSize: '13px', fontWeight: 550, color: '#1a1a1a', fontFamily: "'Archivo', sans-serif" }}>{Math.round(entry.total_weight).toLocaleString()}</span>
-                    <span style={{ fontSize: '8px', fontWeight: 500, color: 'rgba(26,26,26,0.4)', letterSpacing: '0.04em' }}>KG</span>
+                    <span style={{ fontSize: '8px', fontWeight: 500, color: 'rgba(26,26,26,0.4)', letterSpacing: '0.04em', fontFamily: "'Archivo', sans-serif" }}>KG</span>
                   </span>
                 </div>
               ))}

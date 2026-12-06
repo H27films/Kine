@@ -144,7 +144,7 @@ const MonthlyCalendarChart: React.FC<MonthlyCalendarChartProps> = ({
   }
 
   return (
-    <div className={className} style={containerStyle}>
+    <div className={className} style={{ fontFamily: "'Archivo', sans-serif", ...containerStyle }}>
       {/* Tab selector */}
       <div style={{ marginBottom: '20px' }}>
         <div style={{ display: 'flex', alignItems: 'center' }}>

@@ -27,6 +27,7 @@ const CaloriesDashboard: React.FC<Props> = ({ todayCalories, weeklyCalories }) =
           gap: 8,
           cursor: 'pointer',
           marginTop: '14px',
+          fontFamily: "'Archivo', sans-serif",
         }}
       >
         {/* Header: TOTAL CALORIES + avg kcal right */}
@@ -44,7 +45,7 @@ const CaloriesDashboard: React.FC<Props> = ({ todayCalories, weeklyCalories }) =
             textTransform: 'uppercase',
           }}>Weekly Calories</span>
           <div style={{
-            fontFamily: "'Inter', sans-serif",
+            fontFamily: "'Archivo', sans-serif",
             fontSize: '14px',
             fontWeight: 900,
             letterSpacing: '-0.04em',
@@ -123,7 +124,7 @@ const CaloriesDashboard: React.FC<Props> = ({ todayCalories, weeklyCalories }) =
   return (
     <div
       onClick={() => setExpanded(true)}
-      style={{ marginTop: '14px', cursor: 'pointer' }}
+      style={{ marginTop: '14px', cursor: 'pointer', fontFamily: "'Archivo', sans-serif" }}
     >
       <div style={{
         height: todayCalories > 0 ? '32px' : '16px',

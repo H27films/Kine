@@ -102,25 +102,34 @@ const SplashScreen: React.FC<Props> = ({ onComplete }) => {
     let rafId = 0;
 
     // Timeline (ms):
-    // 0 - 380:     Two tangential luminous rings
-    // 380 - 1550:  Iridescent fibrous merge (twin rings -> peanut fusion -> single eclipse ring)
-    // 1550 - 2050: Single glowing ring pulses & dissolves
-    // 1950 - 2550: Background cross-fades to #f2f2f2 while KINÉ text fades in
-    // 2550 - 3200: KINÉ text holds cleanly
-    // 3200+:       Fade out splash screen to reveal dashboard
-    const totalBeforeExit = 3200;
+    // 0 - 240:     Single crisp black ring
+    // 240 - 1140:  Horizontal split (1 circle -> 2 circles with fibrous bridge)
+    // 1140 - 2280: Two clean black rings spin 330 deg around each other
+    // 2280 - 3200: Merge back into 1 circle along the new 330-deg angle
+    // 3160 - 3680: Single ring dissolves while KINÉ text fades in
+    // 3680 - 4180: KINÉ text holds cleanly
+    // 4180+:       Fade out splash screen to reveal dashboard
+    const totalBeforeExit = 4180;
 
     const tick = (now: number) => {
       const t = now - start;
 
-      const pMerge = easeInOutCubic((t - 350) / 1200);
-      const pCorona = Math.sin(clamp01((t - 280) / 1700) * Math.PI);
-      const pDissolve = easeInOutCubic((t - 1820) / 620);
-      const pReveal = easeInOutCubic((t - 1960) / 560);
+      const pSplit = easeInOutCubic((t - 240) / 900);
+      const pMerge = easeInOutCubic((t - 2280) / 920);
+      const twinFactor = clamp01(pSplit - pMerge);
+
+      // Fibrous wave bloom only during active neck split / active neck merge
+      const splitCorona = Math.sin(clamp01((t - 240) / 800) * Math.PI);
+      const mergeCorona = Math.sin(clamp01((t - 2320) / 860) * Math.PI);
+      const pCorona = Math.max(splitCorona, mergeCorona);
+
+      const pSpin = easeInOutCubic((t - 1140) / 1140);
+      const pDissolve = easeInOutCubic((t - 3160) / 520);
+      const pReveal = easeInOutCubic((t - 3260) / 480);
 
       setBgMix(pReveal);
       setTextOpacity(pReveal);
-      setTextScale(lerp(0.95, 1, easeOutCubic((t - 1960) / 620)));
+      setTextScale(lerp(0.95, 1, easeOutCubic((t - 3260) / 540)));
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, size, size);
@@ -130,109 +139,131 @@ const SplashScreen: React.FC<Props> = ({ onComplete }) => {
         const cx = size / 2;
         const cy = size / 2;
 
-        // Separation goes from tangential (sep = baseR) -> fused (sep = 0)
-        const baseR = lerp(66, 94, pMerge) * (1 + pDissolve * 0.14);
-        const sep = lerp(baseR * 0.99, 0, pMerge);
-        const blendK = lerp(2, 42, Math.sin(pMerge * Math.PI)) * (1 - pMerge * 0.4);
-        const tilt = lerp(-0.22, 0.08, pMerge);
+        // 1 circle -> 2 separated circles -> 330 deg spin -> merge back into 1 circle
+        const baseR = lerp(86, 62, twinFactor) * (1 + pDissolve * 0.12);
+        const sep = twinFactor * baseR * 1.03;
+        const blendK = 2 + 40 * Math.sin(twinFactor * Math.PI);
+        const tilt = pSpin * ((330 * Math.PI) / 180);
 
         ctx.save();
         ctx.translate(cx, cy);
         ctx.rotate(tilt);
-        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalCompositeOperation = 'source-over';
 
-        const steps = 140;
-        const baseContour = sampleUnionContour(sep, baseR, blendK, steps);
+        // Cross-fade cleanly from connected union contour -> two independent circles before pinch artifacts occur
+        const unionAlpha = (1 - clamp01((twinFactor - 0.62) / 0.24)) * ringAlpha;
+        const twinAlpha = clamp01((twinFactor - 0.56) / 0.26) * ringAlpha;
 
-        // Draw layered chromatic iridescent filament loops around the fused contour
-        const strandCount = 34;
-        for (let s = 0; s < strandCount; s++) {
-          const norm = s / (strandCount - 1); // 0 -> 1
-          const radialOffset = (norm - 0.5) * (6 + 34 * pCorona);
-          const phase = t * 0.0022 + s * 0.73;
+        if (unionAlpha > 0.01) {
+          const steps = 140;
+          const safeSep = Math.min(sep, baseR * 0.90);
+          const baseContour = sampleUnionContour(safeSep, baseR, blendK, steps);
 
-          // Color dispersion: amber-copper outer, ice-blue mid, crisp pearl-white core
-          let strokeColor: string;
-          const distFromCore = Math.abs(norm - 0.5) * 2;
-          if (distFromCore < 0.25) {
-            const a = (0.28 + 0.35 * (1 - distFromCore * 4)) * ringAlpha;
-            strokeColor = `rgba(242, 246, 255, ${a.toFixed(3)})`;
-          } else if (s % 3 === 0) {
-            const a = (0.06 + 0.18 * pCorona) * ringAlpha;
-            strokeColor = `rgba(236, 138, 76, ${a.toFixed(3)})`; // warm copper/amber
-          } else {
-            const a = (0.07 + 0.2 * pCorona) * ringAlpha;
-            strokeColor = `rgba(110, 175, 255, ${a.toFixed(3)})`; // cool cyan/cobalt
-          }
+          // Layered black & subtle ink-dispersion filament loops around the fused contour
+          const strandCount = 34;
+          for (let s = 0; s < strandCount; s++) {
+            const norm = s / (strandCount - 1); // 0 -> 1
+            const radialOffset = (norm - 0.5) * (5 + 30 * pCorona);
+            const phase = t * 0.0022 + s * 0.73;
 
-          ctx.beginPath();
-          for (let i = 0; i <= steps; i++) {
-            const idx = i % steps;
-            const p = baseContour[idx];
-            const theta = (idx / steps) * Math.PI * 2;
-            const len = Math.hypot(p.x, p.y) || 1;
-            const nx = p.x / len;
-            const ny = p.y / len;
+            let strokeColor: string;
+            const distFromCore = Math.abs(norm - 0.5) * 2;
+            if (distFromCore < 0.25) {
+              const a = (0.24 + 0.32 * (1 - distFromCore * 4)) * unionAlpha;
+              strokeColor = `rgba(18, 18, 22, ${a.toFixed(3)})`;
+            } else if (s % 3 === 0) {
+              const a = (0.05 + 0.15 * pCorona) * unionAlpha;
+              strokeColor = `rgba(130, 74, 42, ${a.toFixed(3)})`;
+            } else {
+              const a = (0.06 + 0.17 * pCorona) * unionAlpha;
+              strokeColor = `rgba(42, 74, 118, ${a.toFixed(3)})`;
+            }
 
-            // Fine silky wave ripples along the membrane
-            const ripple =
-              Math.sin(theta * 5 + phase) * (1.2 + 5.5 * pCorona) +
-              Math.cos(theta * 11 - phase * 1.3) * (0.6 + 2.8 * pCorona);
-
-            const px = p.x + nx * (radialOffset + ripple * (0.4 + distFromCore));
-            const py = p.y + ny * (radialOffset + ripple * (0.4 + distFromCore));
-
-            if (i === 0) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
-          }
-          ctx.closePath();
-          ctx.strokeStyle = strokeColor;
-          ctx.lineWidth = distFromCore < 0.22 ? 1.15 : 0.85;
-          ctx.stroke();
-        }
-
-        // Draw internal fibrous bridge arcs during the twin-circle fusion phase
-        if (pCorona > 0.08 && sep > 4) {
-          const arcCount = 14;
-          for (let a = 0; a < arcCount; a++) {
-            const k = (a / (arcCount - 1)) * 2 - 1; // -1 to 1
-            const bend = k * sep * 0.9;
-            const spanY = baseR * 0.92;
-            const isWarm = a % 2 === 0;
             ctx.beginPath();
-            ctx.moveTo(-sep * 0.12, -spanY);
-            ctx.quadraticCurveTo(bend, 0, sep * 0.12, spanY);
-            ctx.strokeStyle = isWarm
-              ? `rgba(230, 145, 90, ${(0.12 * pCorona * ringAlpha).toFixed(3)})`
-              : `rgba(130, 185, 255, ${(0.14 * pCorona * ringAlpha).toFixed(3)})`;
-            ctx.lineWidth = 0.9;
+            for (let i = 0; i <= steps; i++) {
+              const idx = i % steps;
+              const p = baseContour[idx];
+              const theta = (idx / steps) * Math.PI * 2;
+              const len = Math.hypot(p.x, p.y) || 1;
+              const nx = p.x / len;
+              const ny = p.y / len;
+
+              // Dampen & clamp inward offset near pinched neck so strands never cross the center
+              const waistScale = clamp01((len - baseR * 0.22) / (baseR * 0.55));
+              const ripple =
+                (Math.sin(theta * 5 + phase) * (0.9 + 5.0 * pCorona) +
+                  Math.cos(theta * 11 - phase * 1.3) * (0.45 + 2.5 * pCorona)) *
+                (0.25 + 0.75 * waistScale);
+
+              const rawShift = (radialOffset + ripple * (0.4 + distFromCore)) * (0.3 + 0.7 * waistScale);
+              const clampedShift = rawShift < 0 ? Math.max(rawShift, -len * 0.22) : rawShift;
+
+              const px = p.x + nx * clampedShift;
+              const py = p.y + ny * clampedShift;
+
+              if (i === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            ctx.strokeStyle = strokeColor;
+            ctx.lineWidth = distFromCore < 0.22 ? 1.15 : 0.85;
             ctx.stroke();
           }
+
+          // Crisp black core contour
+          ctx.beginPath();
+          for (let i = 0; i <= steps; i++) {
+            const p = baseContour[i % steps];
+            if (i === 0) ctx.moveTo(p.x, p.y);
+            else ctx.lineTo(p.x, p.y);
+          }
+          ctx.closePath();
+          ctx.strokeStyle = `rgba(18, 18, 20, ${(0.92 * unionAlpha).toFixed(3)})`;
+          ctx.lineWidth = 1.45;
+          ctx.stroke();
         }
 
-        // Crisp luminous core contour (matches frames 00:01 and 00:03)
-        ctx.beginPath();
-        for (let i = 0; i <= steps; i++) {
-          const p = baseContour[i % steps];
-          if (i === 0) ctx.moveTo(p.x, p.y);
-          else ctx.lineTo(p.x, p.y);
-        }
-        ctx.closePath();
-        ctx.strokeStyle = `rgba(255, 255, 255, ${(0.88 * ringAlpha).toFixed(3)})`;
-        ctx.lineWidth = 1.4;
-        ctx.stroke();
+        // Two clean spinning circles with delicate per-ring shimmer (zero lines in the middle)
+        if (twinAlpha > 0.01) {
+          const ringSteps = 96;
+          const haloCount = 8;
+          for (const side of [-1, 1]) {
+            const rcx = side * sep;
 
-        // Twin tangential circle inner rims at start (dissolve as the circles fuse)
-        const twinSeamAlpha = (1 - clamp01(pMerge / 0.38)) * ringAlpha;
-        if (twinSeamAlpha > 0.02) {
-          ctx.strokeStyle = `rgba(255, 255, 255, ${(0.78 * twinSeamAlpha).toFixed(3)})`;
-          ctx.lineWidth = 1.25;
-          ctx.beginPath();
-          ctx.arc(-sep, 0, baseR, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.arc(sep, 0, baseR, 0, Math.PI * 2);
-          ctx.stroke();
+            for (let s = 0; s < haloCount; s++) {
+              const norm = s / (haloCount - 1);
+              const offset = (norm - 0.5) * 6;
+              const phase = t * 0.0024 + s * 0.9 + (side > 0 ? 1.7 : 0);
+              const isWarm = s % 3 === 0;
+              const a = (0.08 + 0.10 * (1 - Math.abs(norm - 0.5) * 2)) * twinAlpha;
+              ctx.strokeStyle = isWarm
+                ? `rgba(130, 74, 42, ${a.toFixed(3)})`
+                : `rgba(34, 52, 78, ${a.toFixed(3)})`;
+              ctx.lineWidth = 0.8;
+
+              ctx.beginPath();
+              for (let i = 0; i <= ringSteps; i++) {
+                const th = (i / ringSteps) * Math.PI * 2;
+                const r =
+                  baseR +
+                  offset +
+                  Math.sin(th * 5 + phase) * 1.2 +
+                  Math.cos(th * 9 - phase * 1.2) * 0.6;
+                const px = rcx + Math.cos(th) * r;
+                const py = Math.sin(th) * r;
+                if (i === 0) ctx.moveTo(px, py);
+                else ctx.lineTo(px, py);
+              }
+              ctx.closePath();
+              ctx.stroke();
+            }
+
+            ctx.strokeStyle = `rgba(18, 18, 20, ${(0.92 * twinAlpha).toFixed(3)})`;
+            ctx.lineWidth = 1.45;
+            ctx.beginPath();
+            ctx.arc(rcx, 0, baseR, 0, Math.PI * 2);
+            ctx.stroke();
+          }
         }
 
         ctx.restore();
@@ -249,10 +280,10 @@ const SplashScreen: React.FC<Props> = ({ onComplete }) => {
     return () => cancelAnimationFrame(rafId);
   }, [reducedMotion]);
 
-  // Interpolate background smoothly from deep obsidian (#08080a) to home screen #f2f2f2
-  const bgR = Math.round(lerp(8, 242, bgMix));
-  const bgG = Math.round(lerp(8, 242, bgMix));
-  const bgB = Math.round(lerp(10, 242, bgMix));
+  // Interpolate background smoothly from crisp whiter canvas (#fafafa) to home screen #f2f2f2
+  const bgR = Math.round(lerp(250, 242, bgMix));
+  const bgG = Math.round(lerp(250, 242, bgMix));
+  const bgB = Math.round(lerp(250, 242, bgMix));
 
   return (
     <div
@@ -274,7 +305,7 @@ const SplashScreen: React.FC<Props> = ({ onComplete }) => {
         cursor: 'pointer',
       }}
     >
-      {/* Luminous iridescent merging circles canvas */}
+      {/* Black ink fibrous 1 -> 2 -> 1 circles canvas */}
       {!reducedMotion && (
         <canvas
           ref={canvasRef}

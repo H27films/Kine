@@ -45,7 +45,8 @@ type IconComponent = React.ComponentType<any>;
 export const Header: React.FC<HeaderProps> = ({ title, currentPage, onBack, onNavigate, onToggleWeeklySummary, onToggleQuickLog, showQuickLogVoice, trackerMultiplier, onToggleQuickLogVoice }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [score, setScore] = useState<number>(0);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const menuButtonRef = useRef<HTMLDivElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
   const isDashboard = !title;
 
   // Fetch today's score on dashboard page
@@ -69,12 +70,24 @@ export const Header: React.FC<HeaderProps> = ({ title, currentPage, onBack, onNa
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      const inButton = menuButtonRef.current?.contains(target);
+      const inDropdown = dropdownRef.current?.contains(target);
+      if (!inButton && !inDropdown) {
         setMenuOpen(false);
       }
     };
-    if (menuOpen) document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    if (menuOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+      document.addEventListener('keydown', handleKeyDown);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, [menuOpen]);
 
   const menuItems: { label: string; icon: IconComponent; page: Page }[] = [
@@ -112,63 +125,20 @@ export const Header: React.FC<HeaderProps> = ({ title, currentPage, onBack, onNa
           borderBottom: '1px solid rgba(0,0,0,0.01)',
         }}
       >
-        <div className="relative flex items-center w-12" ref={menuRef}>
+        <div className="relative flex items-center w-12" ref={menuButtonRef}>
           {onBack ? (
-            <button onClick={onBack} className="hover:opacity-80 transition-opacity">
+            <button onClick={onBack} className="hover:opacity-80 transition-opacity min-h-[44px] min-w-[44px] -ml-3 flex items-center justify-center">
               <ArrowLeft size={22} color="#1a1a1a" />
             </button>
           ) : (
             <button
               onClick={() => setMenuOpen(!menuOpen)}
-              className="hover:opacity-80 transition-opacity"
+              aria-expanded={menuOpen}
+              aria-label="Open navigation menu"
+              className="hover:opacity-80 transition-opacity min-h-[44px] min-w-[44px] -ml-3 flex items-center justify-center"
             >
               <Menu size={18} color="#1a1a1a" />
             </button>
-          )}
-
-          {menuOpen && (
-            <div
-              className="absolute top-12 left-0 w-48 rounded-xl overflow-hidden shadow-2xl"
-              style={{
-                backgroundColor: '#f2f2f2',
-                border: '1px solid rgba(0,0,0,0.08)',
-                animation: 'fadeIn 0.15s ease-out',
-              }}
-            >
-              <button
-                onClick={() => {
-                  onToggleQuickLogVoice?.();
-                  setMenuOpen(false);
-                }}
-                className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-black/5 transition-colors"
-                style={{ borderBottom: '1px solid rgba(0,0,0,0.06)' }}
-              >
-                <span style={{ color: 'rgba(26,26,26,0.45)', display: 'flex', alignItems: 'center' }}>
-                  <Mic size={16} color="#1a1a1a" />
-                </span>
-                <span className="text-sm font-semibold" style={{ color: '#1a1a1a' }}>
-                  {showQuickLogVoice ? 'Voice ✓' : 'Voice'}
-                </span>
-              </button>
-              {menuItems.map((item, index) => (
-                <button
-                  key={item.label}
-                  onClick={() => {
-                    onNavigate?.(item.page);
-                    setMenuOpen(false);
-                  }}
-                  className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-black/5 transition-colors"
-                  style={{
-                    borderBottom: index < menuItems.length - 1 ? '1px solid rgba(0,0,0,0.06)' : 'none',
-                  }}
-                >
-                  <span style={{ color: 'rgba(26,26,26,0.45)', display: 'flex', alignItems: 'center' }}>
-                    <item.icon size={16} />
-                  </span>
-                  <span className="text-sm font-semibold" style={{ color: '#1a1a1a' }}>{item.label}</span>
-                </button>
-              ))}
-            </div>
           )}
         </div>
 
@@ -228,6 +198,84 @@ export const Header: React.FC<HeaderProps> = ({ title, currentPage, onBack, onNa
           </>
         )}
       </header>
+      {menuOpen && (
+        <div
+          ref={dropdownRef}
+          role="menu"
+          style={{
+            position: 'fixed',
+            top: 'calc(4rem + env(safe-area-inset-top) + 8px)',
+            left: '16px',
+            width: '204px',
+            zIndex: 60,
+            padding: '6px',
+            borderRadius: '16px',
+            background: 'linear-gradient(145deg, rgba(255, 255, 255, 0.72) 0%, rgba(242, 242, 242, 0.56) 100%)',
+            backdropFilter: 'blur(24px) saturate(160%)',
+            WebkitBackdropFilter: 'blur(24px) saturate(160%)',
+            border: '1px solid rgba(255, 255, 255, 0.78)',
+            boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.9), inset 0 -1px 0 rgba(0, 0, 0, 0.04), 0 16px 36px rgba(0, 0, 0, 0.10), 0 2px 8px rgba(0, 0, 0, 0.05)',
+            fontFamily: "'Archivo', sans-serif",
+            animation: 'fadeIn 0.16s cubic-bezier(0.16, 1, 0.3, 1)',
+          }}
+        >
+          <button
+            role="menuitem"
+            onClick={() => {
+              onToggleQuickLogVoice?.();
+              setMenuOpen(false);
+            }}
+            className="w-full flex items-center gap-3 px-3 text-left transition-all duration-150 hover:bg-white/60 active:scale-[0.98] whitespace-nowrap"
+            style={{
+              minHeight: '44px',
+              borderRadius: '10px',
+              backgroundColor: showQuickLogVoice ? 'rgba(255, 255, 255, 0.72)' : 'transparent',
+              boxShadow: showQuickLogVoice ? 'inset 0 1px 0 rgba(255,255,255,0.9), 0 1px 3px rgba(0,0,0,0.05)' : 'none',
+            }}
+          >
+            <span style={{ opacity: showQuickLogVoice ? 1 : 0.75, display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+              <Mic size={16} color="#1a1a1a" />
+            </span>
+            <span style={{ fontSize: '13px', fontWeight: showQuickLogVoice ? 650 : 550, letterSpacing: '0.02em', color: '#1a1a1a' }}>
+              Voice
+            </span>
+          </button>
+          <div style={{ height: '1px', backgroundColor: 'rgba(0, 0, 0, 0.06)', margin: '2px 8px' }} />
+          <div style={{ display: 'flex', flexDirection: 'column' }}>
+            {menuItems.map((item, index) => {
+              const isActive = currentPage === item.page;
+              return (
+                <React.Fragment key={item.label}>
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      onNavigate?.(item.page);
+                      setMenuOpen(false);
+                    }}
+                    className="w-full flex items-center gap-3 px-3 text-left transition-all duration-150 hover:bg-white/60 active:scale-[0.98] whitespace-nowrap"
+                    style={{
+                      minHeight: '44px',
+                      borderRadius: '10px',
+                      backgroundColor: isActive ? 'rgba(255, 255, 255, 0.72)' : 'transparent',
+                      boxShadow: isActive ? 'inset 0 1px 0 rgba(255,255,255,0.9), 0 1px 3px rgba(0,0,0,0.05)' : 'none',
+                    }}
+                  >
+                    <span style={{ opacity: isActive ? 1 : 0.75, display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+                      <item.icon size={16} />
+                    </span>
+                    <span style={{ fontSize: '13px', fontWeight: isActive ? 650 : 550, letterSpacing: '0.02em', color: '#1a1a1a' }}>
+                      {item.label}
+                    </span>
+                  </button>
+                  {index < menuItems.length - 1 && (
+                    <div style={{ height: '1px', backgroundColor: 'rgba(0, 0, 0, 0.06)', margin: '2px 8px' }} />
+                  )}
+                </React.Fragment>
+              );
+            })}
+          </div>
+        </div>
+      )}
       {showQuickLogVoice && trackerMultiplier && (
         <QuickLogVoice
           multiplier={trackerMultiplier}
