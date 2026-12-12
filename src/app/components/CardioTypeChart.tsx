@@ -65,50 +65,64 @@ export const CardioTypeChart: React.FC<CardioTypeChartProps> = ({ onNavigate }) 
   const [minMonthOffset, setMinMonthOffset] = useState(0);   // most recent month with data (forward limit)
   const [maxMonthOffset, setMaxMonthOffset] = useState(24);  // oldest month with data (back limit)
 
-  // Load min/max date from supabase to bound month navigation
+  // Load min/max date and week bounds with tiny limit(1) queries (avoids PostgREST 1000-row cap & full-table transfer)
   useEffect(() => {
-    const load = async () => {
-      const { data } = await supabase
-        .from('workouts')
-        .select('date')
-        .eq('type', 'CARDIO')
-        .not('date', 'is', null)
-        .order('date', { ascending: true });
-      if (data && data.length > 0) {
-        const dates = (data as any[]).map(r => r.date as string).filter(Boolean);
-        const minDate = new Date(dates[0]);
-        const maxDate = new Date(dates[dates.length - 1]);
+    const loadBounds = async () => {
+      const [minDateRes, maxDateRes, minWeekRes, maxWeekRes] = await Promise.all([
+        supabase
+          .from('workouts')
+          .select('date')
+          .eq('type', 'CARDIO')
+          .not('date', 'is', null)
+          .order('date', { ascending: true })
+          .limit(1),
+        supabase
+          .from('workouts')
+          .select('date')
+          .eq('type', 'CARDIO')
+          .not('date', 'is', null)
+          .order('date', { ascending: false })
+          .limit(1),
+        supabase
+          .from('workouts')
+          .select('week')
+          .eq('type', 'CARDIO')
+          .not('week', 'is', null)
+          .order('week', { ascending: true })
+          .limit(1),
+        supabase
+          .from('workouts')
+          .select('week')
+          .eq('type', 'CARDIO')
+          .not('week', 'is', null)
+          .order('week', { ascending: false })
+          .limit(1),
+      ]);
+
+      const minDateStr = minDateRes.data?.[0]?.date as string | undefined;
+      const maxDateStr = maxDateRes.data?.[0]?.date as string | undefined;
+      if (minDateStr && maxDateStr) {
+        const minDate = new Date(minDateStr);
+        const maxDate = new Date(maxDateStr);
         const now = new Date();
-        // offset = how many months back from now
         const toOffset = (d: Date) =>
           (now.getFullYear() - d.getFullYear()) * 12 + (now.getMonth() - d.getMonth());
         const newMin = Math.max(0, toOffset(maxDate));
         const newMax = toOffset(minDate);
         setMinMonthOffset(newMin);
         setMaxMonthOffset(newMax);
-        setMonthOffset(newMin); // start at most recent month with data
+        setMonthOffset(newMin);
       }
-    };
-    load();
-  }, []);
 
-  // Load all distinct week numbers from supabase (descending)
-  useEffect(() => {
-    const load = async () => {
-      const { data } = await supabase
-        .from('workouts')
-        .select('week')
-        .eq('type', 'CARDIO')
-        .not('week', 'is', null);
-      if (data) {
-        const weeks = [...new Set((data as any[]).map(r => Number(r.week)))]
-          .filter(w => !isNaN(w))
-          .sort((a, b) => b - a);
+      const minW = Number(minWeekRes.data?.[0]?.week);
+      const maxW = Number(maxWeekRes.data?.[0]?.week);
+      if (!isNaN(minW) && !isNaN(maxW) && maxW >= minW) {
+        const weeks = Array.from({ length: maxW - minW + 1 }, (_, i) => maxW - i);
         setAvailableWeeks(weeks);
         setWeekIdx(0);
       }
     };
-    load();
+    loadBounds();
   }, []);
 
   // Load weekly bar data by week number
@@ -134,8 +148,12 @@ export const CardioTypeChart: React.FC<CardioTypeChartProps> = ({ onNavigate }) 
             const km = Number(r.km || 0);
             days[idx] = +(days[idx] + km).toFixed(1);
             if (selectedType === 'RUNNING' && r.time) {
-              const [h, m, s] = r.time.split(':').map(Number);
-              totalSecondsPerDay[idx] += h * 3600 + m * 60 + s;
+              const parts = String(r.time).split(':').map(Number);
+              if (parts.length === 3 && parts.every(n => !isNaN(n))) {
+                totalSecondsPerDay[idx] += parts[0] * 3600 + parts[1] * 60 + parts[2];
+              } else if (parts.length === 2 && parts.every(n => !isNaN(n))) {
+                totalSecondsPerDay[idx] += parts[0] * 60 + parts[1];
+              }
             }
           }
         });

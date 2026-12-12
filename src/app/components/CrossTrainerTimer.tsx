@@ -1041,38 +1041,89 @@ const CrossTrainerTimer: React.FC<Props> = ({ onClose, onLog }) => {
                     style={{ display: 'block', overflow: 'visible' }}
                     aria-label="5 kilometre loop circuit progress"
                   >
-                    {/* Soft luminous track bed to separate circuit cleanly from concrete photo */}
-                    <path
-                      d={LOOP_PATH}
-                      fill="rgba(242,242,237,0.42)"
-                      stroke="rgba(255,255,255,0.55)"
-                      strokeWidth={12}
-                      strokeLinejoin="round"
-                    />
+                    <defs>
+                      <linearGradient id="ct-blue-glass" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stopColor="#0052FF" stopOpacity="0.65" />
+                        <stop offset="50%" stopColor="#2B95FF" stopOpacity="0.72" />
+                        <stop offset="100%" stopColor="#0044E5" stopOpacity="0.68" />
+                      </linearGradient>
+                      <linearGradient id="ct-blue-core" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stopColor="#3B9EFF" />
+                        <stop offset="50%" stopColor="#8FD4FF" />
+                        <stop offset="100%" stopColor="#2B88FF" />
+                      </linearGradient>
+                      <filter id="ct-blue-glow-outer" x="-30%" y="-30%" width="160%" height="160%">
+                        <feGaussianBlur stdDeviation="6" />
+                      </filter>
+                      <filter id="ct-blue-glow-core" x="-25%" y="-25%" width="150%" height="150%">
+                        <feGaussianBlur stdDeviation="2" result="blur" />
+                        <feMerge>
+                          <feMergeNode in="blur" />
+                          <feMergeNode in="SourceGraphic" />
+                        </feMerge>
+                      </filter>
+                    </defs>
 
-                    {/* Base circuit track */}
+                    {/* Base thin black circuit track */}
                     <path
                       d={LOOP_PATH}
                       fill="none"
-                      stroke="rgba(0,0,0,0.22)"
-                      strokeWidth={3.5}
+                      stroke="rgba(0,0,0,0.88)"
+                      strokeWidth={1.5}
                       strokeLinejoin="round"
                     />
 
-                    {/* Active clockwise progress stroke */}
+                    {/* Active clockwise blue glassmorphism glow progress */}
                     {hasLoopProgress && (
-                      <path
-                        d={LOOP_PATH}
-                        fill="none"
-                        stroke="#000000"
-                        strokeWidth={4.5}
-                        strokeLinecap="round"
-                        strokeDasharray={LOOP_PERIMETER}
-                        strokeDashoffset={loopDashOffset}
-                        style={{
-                          transition: 'stroke-dashoffset 0.2s linear',
-                        }}
-                      />
+                      <g>
+                        {/* Outer deep-blue atmospheric bloom */}
+                        <path
+                          d={LOOP_PATH}
+                          fill="none"
+                          stroke="#0055FF"
+                          strokeOpacity={0.45}
+                          strokeWidth={14}
+                          strokeLinecap="round"
+                          strokeDasharray={LOOP_PERIMETER}
+                          strokeDashoffset={loopDashOffset}
+                          filter="url(#ct-blue-glow-outer)"
+                          style={{ transition: 'stroke-dashoffset 0.2s linear' }}
+                        />
+                        {/* Frosted translucent blue glass body */}
+                        <path
+                          d={LOOP_PATH}
+                          fill="none"
+                          stroke="url(#ct-blue-glass)"
+                          strokeWidth={7.5}
+                          strokeLinecap="round"
+                          strokeDasharray={LOOP_PERIMETER}
+                          strokeDashoffset={loopDashOffset}
+                          style={{ transition: 'stroke-dashoffset 0.2s linear' }}
+                        />
+                        {/* Luminous cyan-blue inner glow core */}
+                        <path
+                          d={LOOP_PATH}
+                          fill="none"
+                          stroke="url(#ct-blue-core)"
+                          strokeWidth={3.2}
+                          strokeLinecap="round"
+                          strokeDasharray={LOOP_PERIMETER}
+                          strokeDashoffset={loopDashOffset}
+                          filter="url(#ct-blue-glow-core)"
+                          style={{ transition: 'stroke-dashoffset 0.2s linear' }}
+                        />
+                        {/* Crisp ice-blue glass specular highlight */}
+                        <path
+                          d={LOOP_PATH}
+                          fill="none"
+                          stroke="rgba(220, 245, 255, 0.9)"
+                          strokeWidth={1.1}
+                          strokeLinecap="round"
+                          strokeDasharray={LOOP_PERIMETER}
+                          strokeDashoffset={loopDashOffset}
+                          style={{ transition: 'stroke-dashoffset 0.2s linear' }}
+                        />
+                      </g>
                     )}
 
                     {/* 1 KM marker lines & labels around the 5 KM loop */}
@@ -1081,8 +1132,8 @@ const CrossTrainerTimer: React.FC<Props> = ({ onClose, onLog }) => {
                       const reached =
                         lapNumber > 1 ||
                         (isStart ? rawLoopProgress >= 1 : km >= tick.kmVal);
-                      const innerLen = isStart ? 8 : 6.5;
-                      const outerLen = isStart ? 9 : 7.5;
+                      const innerLen = isStart ? 7 : 5.5;
+                      const outerLen = isStart ? 8 : 6.5;
                       const x1 = tick.x - tick.nx * innerLen;
                       const y1 = tick.y - tick.ny * innerLen;
                       const x2 = tick.x + tick.nx * outerLen;
@@ -1103,8 +1154,8 @@ const CrossTrainerTimer: React.FC<Props> = ({ onClose, onLog }) => {
                             y1={y1}
                             x2={x2}
                             y2={y2}
-                            stroke={reached ? '#000000' : 'rgba(0,0,0,0.42)'}
-                            strokeWidth={isStart ? 2.2 : 1.5}
+                            stroke={reached ? '#004CE6' : '#000000'}
+                            strokeWidth={isStart ? 1.8 : 1.3}
                             strokeLinecap="round"
                           />
                           <text
@@ -1112,7 +1163,7 @@ const CrossTrainerTimer: React.FC<Props> = ({ onClose, onLog }) => {
                             y={ly}
                             textAnchor={anchor}
                             dominantBaseline="central"
-                            fill={reached ? '#000000' : 'rgba(0,0,0,0.58)'}
+                            fill={reached ? '#003EC7' : 'rgba(0,0,0,0.72)'}
                             fontSize="9"
                             fontWeight={reached ? '900' : '700'}
                             letterSpacing="0.08em"
@@ -1129,17 +1180,18 @@ const CrossTrainerTimer: React.FC<Props> = ({ onClose, onLog }) => {
                       <circle
                         cx={loopMarker.x}
                         cy={loopMarker.y}
-                        r={10.5}
-                        fill="rgba(0,0,0,0.14)"
+                        r={hasLoopProgress ? 12 : 9.5}
+                        fill={hasLoopProgress ? 'rgba(15, 110, 255, 0.34)' : 'rgba(0,0,0,0.12)'}
+                        filter={hasLoopProgress ? 'url(#ct-blue-glow-core)' : undefined}
                         className={!hasLoopProgress && phase === 'warmingUp' ? 'ct-warmup-tick' : undefined}
                       />
                       <circle
                         cx={loopMarker.x}
                         cy={loopMarker.y}
-                        r={5}
+                        r={4.5}
                         fill="#FFFFFF"
-                        stroke="#000000"
-                        strokeWidth={2.75}
+                        stroke={hasLoopProgress ? '#0A66FF' : '#000000'}
+                        strokeWidth={2.25}
                       />
                     </g>
                   </svg>

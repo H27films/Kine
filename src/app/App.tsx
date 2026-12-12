@@ -8,14 +8,20 @@ import { QuickLogVoice } from './components/QuickLogVoice';
 import StravaSyncToast from './components/StravaSyncToast';
 import { supabase } from '../lib/supabase';
 
-const Dashboard = lazy(() => import('./pages/Dashboard').then(m => ({ default: m.Dashboard })));
-const LogWeights = lazy(() => import('./pages/LogWeights').then(m => ({ default: m.LogWeights })));
-const LogCardio = lazy(() => import('./pages/LogCardio').then(m => ({ default: m.LogCardio })));
-const LogCalories = lazy(() => import('./pages/LogCalories').then(m => ({ default: m.LogCalories })));
+const loadDashboard = () => import('./pages/Dashboard').then(m => ({ default: m.Dashboard }));
+const loadLogWeights = () => import('./pages/LogWeights').then(m => ({ default: m.LogWeights }));
+const loadLogCardio = () => import('./pages/LogCardio').then(m => ({ default: m.LogCardio }));
+const loadLogCalories = () => import('./pages/LogCalories').then(m => ({ default: m.LogCalories }));
+const loadProfile = () => import('./pages/Profile').then(m => ({ default: m.Profile }));
+
+const Dashboard = lazy(loadDashboard);
+const LogWeights = lazy(loadLogWeights);
+const LogCardio = lazy(loadLogCardio);
+const LogCalories = lazy(loadLogCalories);
 const Analytics = lazy(() => import('./pages/Analytics').then(m => ({ default: m.Analytics })));
 const WeightsPlus = lazy(() => import('./pages/WeightsPlus').then(m => ({ default: m.WeightsPlus })));
 const RunningPlus = lazy(() => import('./pages/RunningPlus').then(m => ({ default: m.RunningPlus })));
-const Profile = lazy(() => import('./pages/Profile').then(m => ({ default: m.Profile })));
+const Profile = lazy(loadProfile);
 const SummaryWeights = lazy(() => import('./pages/SummaryWeights').then(m => ({ default: m.default })));
 
 const App: React.FC = () => {
@@ -25,6 +31,17 @@ const App: React.FC = () => {
   const [showQuickLogVoice, setShowQuickLogVoice] = useState(false);
   const [trackerMultiplier, setTrackerMultiplier] = useState<number>(1);
   const [showSplash, setShowSplash] = useState(true);
+
+  // Preload bottom-nav tabs shortly after initial mount so tab switching is instant
+  React.useEffect(() => {
+    const id = window.setTimeout(() => {
+      void loadLogCardio();
+      void loadLogWeights();
+      void loadLogCalories();
+      void loadProfile();
+    }, 150);
+    return () => window.clearTimeout(id);
+  }, []);
 
   const onNavigate = (page: Page, data?: any) => setCurrentPage({page, data});
 

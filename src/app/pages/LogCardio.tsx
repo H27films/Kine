@@ -1,19 +1,20 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { ChevronDown, Clock, Footprints } from 'lucide-react';
 
 import { Page } from '../../types';
 import { supabase, Exercise, todayStr, getISOWeek, getDayName, currentWeekMonday, weeksAgoMonday, recalculateDailyTotals, getNewEntryStatus } from '../../lib/supabase';
 import { CardioTypeChart } from '../components/CardioTypeChart';
 import TrackerSparkline from '../components/TrackerSparkline';
-import TrackerEditSheet from '../components/TrackerEditSheet';
 import ExerciseIconBar from '../components/ExerciseIconBar';
 import ExerciseLogDots from '../components/ExerciseLogDots';
 import MonthlyCalendarChart from '../components/MonthlyCalendarChart';
 import RecentLogsCardio from '../components/RecentLogsCardio';
 import MultiAddCardio from '../components/MultiAddCardio';
-import CrossTrainerTimer from '../components/CrossTrainerTimer';
-import RunningTimer from '../components/RunningTimer';
-import WalkGpsTimer from '../components/WalkGpsTimer';
+
+const TrackerEditSheet = lazy(() => import('../components/TrackerEditSheet'));
+const CrossTrainerTimer = lazy(() => import('../components/CrossTrainerTimer'));
+const RunningTimer = lazy(() => import('../components/RunningTimer'));
+const WalkGpsTimer = lazy(() => import('../components/WalkGpsTimer'));
 
 interface LogCardioProps {
   onNavigate: (page: Page, data?: any) => void;
@@ -120,7 +121,7 @@ export const LogCardio: React.FC<LogCardioProps> = ({ onNavigate, initialSelecte
         .from('app_settings')
         .select('value')
         .eq('key', 'calorie_to_km_conversion')
-        .single();
+        .maybeSingle();
       if (data && data.value) {
         setCalorieConversion(Number(data.value));
       }
@@ -142,107 +143,56 @@ export const LogCardio: React.FC<LogCardioProps> = ({ onNavigate, initialSelecte
   // Helper: get Monday of the week at offset (0 = current week, 1 = 1 week ago, etc.)
   const mondayForOffset = (offset: number): string => weeksAgoMonday(offset);
 
-  useEffect(() => {
-    const loadWeeklyTotal = async () => {
-      const startMonday = mondayForOffset(weekOffset);
-      const endMonday = mondayForOffset(weekOffset - 1);
-      // Check if any TRACKER entry exists in this week
-      const { data: trackerCheck } = await supabase
-        .from('workouts')
-        .select('id')
-        .eq('type', 'CARDIO')
-        .eq('exercise_id', 82) // TRACKER
-        .gte('date', startMonday)
-        .lt('date', endMonday)
-        .limit(1);
-      const useTrackerIds = trackerCheck && trackerCheck.length > 0;
-      const ids = useTrackerIds ? TOTAL_CARDIO_IDS : NO_TRACKER_CARDIO_IDS;
-      
-      const { data } = await supabase
-        .from('workouts')
-        .select('total_cardio')
-        .eq('type', 'CARDIO')
-        .in('exercise_id', ids)
-        .gte('date', startMonday)
-        .lt('date', endMonday);
-      if (data) {
-        const total = (data as any[]).reduce((sum, r) => sum + Number(r.total_cardio || 0), 0);
-        setWeeklyTotal(+total.toFixed(2));
-      }
-    };
-    loadWeeklyTotal();
-  }, [saveSuccess, weekOffset]);
-
-  useEffect(() => {
-    const loadLastWeekTotal = async () => {
-      const selectedMonday = mondayForOffset(weekOffset);
-      const prevMonday = mondayForOffset(weekOffset + 1);
-      // Check if any TRACKER entry exists in the previous week
-      const { data: trackerCheck } = await supabase
-        .from('workouts')
-        .select('id')
-        .eq('type', 'CARDIO')
-        .eq('exercise_id', 82) // TRACKER
-        .gte('date', prevMonday)
-        .lt('date', selectedMonday)
-        .limit(1);
-      const useTrackerIds = trackerCheck && trackerCheck.length > 0;
-      const ids = useTrackerIds ? TOTAL_CARDIO_IDS : NO_TRACKER_CARDIO_IDS;
-      
-      const { data } = await supabase
-        .from('workouts')
-        .select('total_cardio')
-        .eq('type', 'CARDIO')
-        .in('exercise_id', ids)
-        .gte('date', prevMonday)
-        .lt('date', selectedMonday);
-      if (data) {
-        const total = (data as any[]).reduce((sum, r) => sum + Number(r.total_cardio || 0), 0);
-        setLastWeekTotal(+total.toFixed(2));
-      }
-    };
-    loadLastWeekTotal();
-  }, [saveSuccess, weekOffset]);
-
   const DAY_ORDER = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
+  const ALL_WEEK_CARDIO_IDS = [82, 83, 84, 85, 86, 87];
 
+  // Single combined query for current week total, previous week total, and 7-day sparkline
   useEffect(() => {
-    const loadWeekChart = async () => {
+    const loadWeekStats = async () => {
+      const prevMonday = mondayForOffset(weekOffset + 1);
       const startMonday = mondayForOffset(weekOffset);
       const endMonday = mondayForOffset(weekOffset - 1);
-      // Check if any TRACKER entry exists in this week
-      const { data: trackerCheck } = await supabase
-        .from('workouts')
-        .select('id')
-        .eq('type', 'CARDIO')
-        .eq('exercise_id', 82) // TRACKER
-        .gte('date', startMonday)
-        .lt('date', endMonday)
-        .limit(1);
-      const useTrackerIds = trackerCheck && trackerCheck.length > 0;
-      const ids = useTrackerIds ? TOTAL_CARDIO_IDS : NO_TRACKER_CARDIO_IDS;
-      
+
       const { data } = await supabase
         .from('workouts')
-        .select('day, total_cardio')
+        .select('date, day, exercise_id, total_cardio')
         .eq('type', 'CARDIO')
-        .in('exercise_id', ids)
-        .gte('date', startMonday)
-        .lt('date', endMonday)
-        .not('day', 'is', null);
-      if (data) {
-        const days = Array(7).fill(0);
-        (data as any[]).forEach(r => {
-          const idx = DAY_ORDER.indexOf((r.day || '').toUpperCase());
-          if (idx >= 0) days[idx] = +(days[idx] + Number(r.total_cardio || 0)).toFixed(2);
-        });
-        setWeekChartData(days);
+        .in('exercise_id', ALL_WEEK_CARDIO_IDS)
+        .gte('date', prevMonday)
+        .lt('date', endMonday);
+
+      if (!data) return;
+      const rows = data as { date: string; day: string | null; exercise_id: number; total_cardio: number | null }[];
+      const curRows = rows.filter(r => r.date >= startMonday && r.date < endMonday);
+      const prevRows = rows.filter(r => r.date >= prevMonday && r.date < startMonday);
+
+      const curIds = curRows.some(r => Number(r.exercise_id) === 82) ? TOTAL_CARDIO_IDS : NO_TRACKER_CARDIO_IDS;
+      const prevIds = prevRows.some(r => Number(r.exercise_id) === 82) ? TOTAL_CARDIO_IDS : NO_TRACKER_CARDIO_IDS;
+
+      let curTotal = 0;
+      const days = Array(7).fill(0);
+      for (const r of curRows) {
+        if (!curIds.includes(Number(r.exercise_id))) continue;
+        const val = Number(r.total_cardio || 0);
+        curTotal += val;
+        if (r.day) {
+          const idx = DAY_ORDER.indexOf(r.day.toUpperCase());
+          if (idx >= 0) days[idx] = +(days[idx] + val).toFixed(2);
+        }
       }
+
+      let prevTotal = 0;
+      for (const r of prevRows) {
+        if (!prevIds.includes(Number(r.exercise_id))) continue;
+        prevTotal += Number(r.total_cardio || 0);
+      }
+
+      setWeeklyTotal(+curTotal.toFixed(2));
+      setLastWeekTotal(+prevTotal.toFixed(2));
+      setWeekChartData(days);
     };
-    loadWeekChart();
+    loadWeekStats();
   }, [saveSuccess, weekOffset]);
-
-
 
   useEffect(() => {
      const load30Day = async () => {
@@ -253,13 +203,26 @@ export const LogCardio: React.FC<LogCardioProps> = ({ onNavigate, initialSelecte
        fromD.setDate(fromD.getDate() - 29);
        const fromDate = localStr(fromD);
        const toDate = localStr(toD);
-       const { data } = await supabase
-         .from('workouts')
-         .select('date, total_cardio')
-         .eq('type', 'CARDIO')
-         .in('exercise_id', TOTAL_CARDIO_IDS)
-         .gte('date', fromDate)
-         .lte('date', toDate);
+       const olderTo = new Date(fromD);
+       olderTo.setDate(olderTo.getDate() - 1);
+
+       const [{ data }, { data: olderCheck }] = await Promise.all([
+         supabase
+           .from('workouts')
+           .select('date, total_cardio')
+           .eq('type', 'CARDIO')
+           .in('exercise_id', TOTAL_CARDIO_IDS)
+           .gte('date', fromDate)
+           .lte('date', toDate),
+         supabase
+           .from('workouts')
+           .select('date')
+           .eq('type', 'CARDIO')
+           .in('exercise_id', TOTAL_CARDIO_IDS)
+           .lte('date', localStr(olderTo))
+           .limit(1),
+       ]);
+
        if (data) {
          const byDate: Record<string, number> = {};
          (data as any[]).forEach(r => {
@@ -273,27 +236,16 @@ export const LogCardio: React.FC<LogCardioProps> = ({ onNavigate, initialSelecte
            result.push({ date: dateStr, total: +(byDate[dateStr] || 0).toFixed(2) });
          }
          setThirtyDayData(result);
-         // Check if older data exists beyond this window
-         const olderTo = new Date(fromD);
-         olderTo.setDate(olderTo.getDate() - 1);
-         const { data: olderCheck } = await supabase
-           .from('workouts')
-           .select('date')
-           .eq('type', 'CARDIO')
-           .in('exercise_id', TOTAL_CARDIO_IDS)
-           .lte('date', localStr(olderTo))
-           .limit(1);
-         setHasOlderCardioData(!!(olderCheck && olderCheck.length > 0));
        }
+       setHasOlderCardioData(!!(olderCheck && olderCheck.length > 0));
      };
      load30Day();
     }, [saveSuccess, thirtyDayOffset]);
 
-    // Calculate monthly navigation limits based on available data
+    // Calculate monthly and weekly navigation limits from a single earliest-date query
     useEffect(() => {
-      const calculateMonthlyLimits = async () => {
+      const calculateLimits = async () => {
         try {
-          // Get earliest cardio data date
           const { data: minData } = await supabase
             .from('workouts')
             .select('date')
@@ -303,56 +255,34 @@ export const LogCardio: React.FC<LogCardioProps> = ({ onNavigate, initialSelecte
             .limit(1);
 
           if (minData && minData.length > 0) {
-            const earliestDate = new Date(minData[0].date);
+            const earliestDateStr = minData[0].date as string;
+            const earliestDate = new Date(earliestDateStr);
             const currentDate = new Date();
             const monthsDiff = (currentDate.getFullYear() - earliestDate.getFullYear()) * 12 +
                               (currentDate.getMonth() - earliestDate.getMonth());
             setMinMonthlyOffset(-monthsDiff);
-          } else {
-            setMinMonthlyOffset(0);
-          }
 
-          // For max offset, limit to current month (0) for now
-          setMaxMonthlyOffset(0);
-        } catch (error) {
-          console.error('Error calculating monthly limits:', error);
-          setMinMonthlyOffset(0);
-          setMaxMonthlyOffset(0);
-        }
-      };
-      calculateMonthlyLimits();
-    }, [saveSuccess]);
-
-    // Calculate minimum week offset (earliest available data)
-    useEffect(() => {
-      const calcMinWeekOffset = async () => {
-        try {
-          const { data: minData } = await supabase
-            .from('workouts')
-            .select('date')
-            .eq('type', 'CARDIO')
-            .in('exercise_id', TOTAL_CARDIO_IDS)
-            .order('date', { ascending: true })
-            .limit(1);
-
-          if (minData && minData.length > 0) {
-            const earliestDate = new Date(minData[0].date + 'T00:00:00Z');
+            const earliestUtc = new Date(earliestDateStr + 'T00:00:00Z');
             const todayMalaysia = new Date(todayStr() + 'T00:00:00Z');
-            const diffMs = todayMalaysia.getTime() - earliestDate.getTime();
+            const diffMs = todayMalaysia.getTime() - earliestUtc.getTime();
             const diffWeeks = Math.max(0, Math.floor(diffMs / (1000 * 60 * 60 * 24 * 7)));
             setMinWeekOffset(-diffWeeks);
           } else {
+            setMinMonthlyOffset(0);
             setMinWeekOffset(0);
           }
+          setMaxMonthlyOffset(0);
         } catch (error) {
-          console.error('Error calculating min week offset:', error);
+          console.error('Error calculating navigation limits:', error);
+          setMinMonthlyOffset(0);
+          setMaxMonthlyOffset(0);
           setMinWeekOffset(0);
         }
       };
-      calcMinWeekOffset();
+      calculateLimits();
     }, [saveSuccess]);
 
-    // Load today's TRACKER distance if exists
+    // Load today's TRACKER distance if exists (maybeSingle prevents 406 when no row logged yet today)
    useEffect(() => {
      const loadTodayTracker = async () => {
        const today = todayStr();
@@ -362,13 +292,11 @@ export const LogCardio: React.FC<LogCardioProps> = ({ onNavigate, initialSelecte
          .eq('type', 'CARDIO')
          .eq('exercise_id', 82) // TRACKER
          .eq('date', today)
-         .single();
+         .maybeSingle();
         if (data && data.km !== null) {
-          // Format to one decimal place
           const formattedKm = parseFloat(data.km).toFixed(1);
           setTrackerDistance(formattedKm);
         } else {
-          // Clear if no data found
           setTrackerDistance('');
         }
      };
@@ -1068,34 +996,36 @@ export const LogCardio: React.FC<LogCardioProps> = ({ onNavigate, initialSelecte
         </div>
       </section>
 
-      {/* Tracker Edit Sheet */}
-      {showTrackerEdit && (
-        <TrackerEditSheet weekOffset={weekOffset} onClose={() => setShowTrackerEdit(false)} onSaved={() => { setShowTrackerEdit(false); setSaveSuccess(v => !v); }} />
-      )}
+      <Suspense fallback={null}>
+        {/* Tracker Edit Sheet */}
+        {showTrackerEdit && (
+          <TrackerEditSheet weekOffset={weekOffset} onClose={() => setShowTrackerEdit(false)} onSaved={() => { setShowTrackerEdit(false); setSaveSuccess(v => !v); }} />
+        )}
 
-      {/* Cross Trainer Timer */}
-      {showCrossTimer && (
-        <CrossTrainerTimer
-          onClose={() => setShowCrossTimer(false)}
-          onLog={handleLogCrossTimer}
-        />
-      )}
+        {/* Cross Trainer Timer */}
+        {showCrossTimer && (
+          <CrossTrainerTimer
+            onClose={() => setShowCrossTimer(false)}
+            onLog={handleLogCrossTimer}
+          />
+        )}
 
-      {/* Running Timer */}
-      {showRunTimer && (
-        <RunningTimer
-          onClose={() => setShowRunTimer(false)}
-          onLog={handleLogRunTimer}
-        />
-      )}
+        {/* Running Timer */}
+        {showRunTimer && (
+          <RunningTimer
+            onClose={() => setShowRunTimer(false)}
+            onLog={handleLogRunTimer}
+          />
+        )}
 
-      {/* Walking GPS Tracker */}
-      {showWalkGps && (
-        <WalkGpsTimer
-          onClose={() => setShowWalkGps(false)}
-          onLog={handleLogWalkGps}
-        />
-      )}
+        {/* Walking GPS Tracker */}
+        {showWalkGps && (
+          <WalkGpsTimer
+            onClose={() => setShowWalkGps(false)}
+            onLog={handleLogWalkGps}
+          />
+        )}
+      </Suspense>
 
     </div>
   );
