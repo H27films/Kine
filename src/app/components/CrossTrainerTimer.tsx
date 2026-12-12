@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, Check } from 'lucide-react';
+import { X, Check, Pause, Play } from 'lucide-react';
 
 // Conversion ratio: 1 KM = 12 minutes
 const MINUTES_PER_KM = 12;
@@ -20,46 +20,120 @@ const CIRCLE_CENTER = CIRCLE_SIZE / 2;
 const RING_RADIUS = 92;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
-// SVG geometry for the full-screen open-ended Distance vs Time chart
-const CHART_W = 340;
-const CHART_H = 210;
-const PLOT_LEFT = 32;
-const PLOT_RIGHT = 12;
-const PLOT_TOP = 16;
-const PLOT_BOTTOM = 26;
-const PLOT_W = CHART_W - PLOT_LEFT - PLOT_RIGHT;
-const PLOT_H = CHART_H - PLOT_TOP - PLOT_BOTTOM;
+// SVG geometry for the full-screen open-ended 5 KM Circuit with bends
+const LOOP_W = 340;
+const LOOP_H = 304;
+const LOOP_CY = 148;
 
-// Smooth, strictly increasing curve y(u) in [0, 1] for u in [0, 1]
-function curveProgressY(u: number): number {
-  const clamped = Math.min(1, Math.max(0, u));
-  return (
-    clamped +
-    0.04 * Math.sin(clamped * Math.PI * 2) -
-    0.02 * Math.sin(clamped * Math.PI * 4)
-  );
+const CIRCUIT_CONTROL_POINTS: [number, number][] = [
+  [170, 42],
+  [240, 42],
+  [292, 74],
+  [266, 140],
+  [296, 206],
+  [254, 260],
+  [186, 234],
+  [114, 266],
+  [50, 224],
+  [76, 156],
+  [48, 86],
+  [102, 42],
+];
+
+function evalCatmullRom(
+  p0: [number, number],
+  p1: [number, number],
+  p2: [number, number],
+  p3: [number, number],
+  t: number
+): [number, number] {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  const x =
+    0.5 *
+    (2 * p1[0] +
+      (-p0[0] + p2[0]) * t +
+      (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 +
+      (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3);
+  const y =
+    0.5 *
+    (2 * p1[1] +
+      (-p0[1] + p2[1]) * t +
+      (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 +
+      (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3);
+  return [x, y];
 }
 
-function chartPoint(u: number): { x: number; y: number } {
-  const clamped = Math.min(1, Math.max(0, u));
-  const x = PLOT_LEFT + clamped * PLOT_W;
-  const y = PLOT_TOP + (1 - curveProgressY(clamped)) * PLOT_H;
-  return { x, y };
-}
-
-function buildCurvePath(maxU: number, steps = 100): string {
-  const clampedMax = Math.min(1, Math.max(0, maxU));
-  const count = Math.max(2, Math.round(steps * clampedMax));
-  const pts: string[] = [];
-  for (let i = 0; i <= count; i++) {
-    const u = (i / count) * clampedMax;
-    const { x, y } = chartPoint(u);
-    pts.push(`${i === 0 ? 'M' : 'L'}${x.toFixed(2)},${y.toFixed(2)}`);
+const CIRCUIT_SAMPLES: [number, number][] = (() => {
+  const pts = CIRCUIT_CONTROL_POINTS;
+  const n = pts.length;
+  const stepsPerSeg = 48;
+  const out: [number, number][] = [];
+  for (let i = 0; i < n; i++) {
+    const p0 = pts[(i - 1 + n) % n];
+    const p1 = pts[i];
+    const p2 = pts[(i + 1) % n];
+    const p3 = pts[(i + 2) % n];
+    for (let s = 0; s < stepsPerSeg; s++) {
+      out.push(evalCatmullRom(p0, p1, p2, p3, s / stepsPerSeg));
+    }
   }
-  return pts.join(' ');
+  return out;
+})();
+
+const CIRCUIT_CUM_LEN: number[] = (() => {
+  const cum = [0];
+  const n = CIRCUIT_SAMPLES.length;
+  for (let i = 1; i <= n; i++) {
+    const a = CIRCUIT_SAMPLES[i - 1];
+    const b = CIRCUIT_SAMPLES[i % n];
+    cum.push(cum[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1]));
+  }
+  return cum;
+})();
+
+const LOOP_PERIMETER = CIRCUIT_CUM_LEN[CIRCUIT_SAMPLES.length];
+
+const LOOP_PATH =
+  CIRCUIT_SAMPLES.map(
+    ([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(2)},${y.toFixed(2)}`
+  ).join(' ') + ' Z';
+
+function loopPoint(u: number): { x: number; y: number; nx: number; ny: number } {
+  const wrapped = ((u % 1) + 1) % 1;
+  const targetDist = wrapped * LOOP_PERIMETER;
+  const n = CIRCUIT_SAMPLES.length;
+
+  let lo = 1;
+  let hi = n;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (CIRCUIT_CUM_LEN[mid] < targetDist) lo = mid + 1;
+    else hi = mid;
+  }
+
+  const idx = lo;
+  const a = CIRCUIT_SAMPLES[idx - 1];
+  const b = CIRCUIT_SAMPLES[idx % n];
+  const segLen = CIRCUIT_CUM_LEN[idx] - CIRCUIT_CUM_LEN[idx - 1] || 1;
+  const f = (targetDist - CIRCUIT_CUM_LEN[idx - 1]) / segLen;
+  const x = a[0] + (b[0] - a[0]) * f;
+  const y = a[1] + (b[1] - a[1]) * f;
+  const tx = (b[0] - a[0]) / segLen;
+  const ty = (b[1] - a[1]) / segLen;
+  return { x, y, nx: ty, ny: -tx };
 }
 
-const FULL_GUIDE_PATH = buildCurvePath(1, 120);
+const LOOP_KM_TICKS = [0, 1, 2, 3, 4].map(kmVal => {
+  const pt = loopPoint(kmVal / OPEN_MAX_KM);
+  return {
+    kmVal,
+    label: kmVal === 0 ? 'START' : `${kmVal}KM`,
+    ...pt,
+  };
+});
+
+const CROSS_TRAINER_BG_URL = '/assets/aistudio/Gemini_Generated_Image_n9v8qmn9v8qmn9v8_ea8d05c3.jpeg';
 
 interface Props {
   onClose: () => void;
@@ -102,6 +176,35 @@ const secondaryBtn: React.CSSProperties = {
   textTransform: 'uppercase',
   textAlign: 'center',
   cursor: 'pointer',
+};
+
+const glassPrimaryBtn: React.CSSProperties = {
+  ...primaryBtn,
+  minHeight: 52,
+  backgroundColor: 'rgba(0, 0, 0, 0.9)',
+  backgroundImage:
+    'linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.03) 42%, rgba(0, 0, 0, 0) 65%)',
+  backdropFilter: 'blur(20px) saturate(180%)',
+  WebkitBackdropFilter: 'blur(20px) saturate(180%)',
+  border: '1px solid rgba(255, 255, 255, 0.24)',
+  boxShadow:
+    '0 12px 28px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(255, 255, 255, 0.06)',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+};
+
+const glassSecondaryBtn: React.CSSProperties = {
+  ...secondaryBtn,
+  minHeight: 52,
+  backgroundColor: 'rgba(255, 255, 255, 0.44)',
+  backdropFilter: 'blur(18px) saturate(160%)',
+  WebkitBackdropFilter: 'blur(18px) saturate(160%)',
+  border: '1px solid rgba(255, 255, 255, 0.75)',
+  boxShadow: '0 8px 24px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.8)',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
 };
 
 // Compact black pill used for the three equal idle buttons (Start / 2 KM / 3 KM).
@@ -310,13 +413,6 @@ const CrossTrainerTimer: React.FC<Props> = ({ onClose, onLog }) => {
   const progressDeg = +(progress * 360).toFixed(2);
   const strokeDashoffset = RING_CIRCUMFERENCE * (1 - progress);
 
-  // Open-ended progress ratio (0..1) against 60 MIN / 5 KM ceiling
-  const openProgress = isPreset
-    ? 0
-    : phase === 'warmingUp'
-      ? 0
-      : Math.min(1, Math.max(0, currentLiveMs / OPEN_MAX_MS));
-
   // Elapsed seconds — used to gate the Log Complete button until the run has actually started
   const elapsedSeconds = Math.floor(elapsedMs / 1000);
 
@@ -393,93 +489,102 @@ const CrossTrainerTimer: React.FC<Props> = ({ onClose, onLog }) => {
     }
   };
 
-  const renderControls = () => (
-    <>
-      {phase === 'idle' && (
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <button onClick={handleStart} style={presetBtn}>
-            Start
-          </button>
-          {PRESETS.map(presetKm => (
-            <button
-              key={presetKm}
-              onClick={() => handleStartWith(presetKm)}
-              style={presetBtn}
-            >
-              {presetKm} KM
+  const renderControls = (glass = false) => {
+    const activePrimary = glass ? glassPrimaryBtn : primaryBtn;
+    const activeSecondary = glass ? glassSecondaryBtn : secondaryBtn;
+
+    return (
+      <>
+        {phase === 'idle' && (
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button onClick={handleStart} style={presetBtn}>
+              Start
             </button>
-          ))}
-        </div>
-      )}
+            {PRESETS.map(presetKm => (
+              <button
+                key={presetKm}
+                onClick={() => handleStartWith(presetKm)}
+                style={presetBtn}
+              >
+                {presetKm} KM
+              </button>
+            ))}
+          </div>
+        )}
 
-      {phase === 'warmingUp' && isFullscreen && (
-        <button onClick={handleSkipWarmUp} style={secondaryBtn}>
-          Skip Warm Up
-        </button>
-      )}
-
-      {(phase === 'running' || phase === 'paused') && (
-        <div style={{ display: 'flex', gap: '10px' }}>
-          <button
-            onClick={phase === 'running' ? handlePause : handleResume}
-            style={secondaryBtn}
-          >
-            {phase === 'running' ? 'Pause' : 'Resume'}
+        {phase === 'warmingUp' && isFullscreen && (
+          <button onClick={handleSkipWarmUp} style={activeSecondary}>
+            {glass ? 'Skip' : 'Skip Warm Up'}
           </button>
-          <button
-            onClick={handleComplete}
-            disabled={elapsedSeconds < 1}
-            style={{
-              ...primaryBtn,
-              opacity: elapsedSeconds < 1 ? 0.35 : 1,
-              cursor: elapsedSeconds < 1 ? 'default' : 'pointer',
-            }}
-          >
-            Log Complete
-          </button>
-        </div>
-      )}
+        )}
 
-      {phase === 'logging' && (
-        <button disabled style={{ ...primaryBtn, opacity: 0.5, cursor: 'default' }}>
-          Logging…
-        </button>
-      )}
+        {(phase === 'running' || phase === 'paused') && (
+          <div style={{ display: 'flex', gap: '10px' }}>
+            <button
+              onClick={phase === 'running' ? handlePause : handleResume}
+              style={activeSecondary}
+              aria-label={phase === 'running' ? 'Pause' : 'Resume'}
+            >
+              {glass ? (
+                phase === 'running' ? (
+                  <Pause size={18} strokeWidth={2.4} fill="currentColor" />
+                ) : (
+                  <Play size={18} strokeWidth={2.4} fill="currentColor" />
+                )
+              ) : (
+                phase === 'running' ? 'Pause' : 'Resume'
+              )}
+            </button>
+            <button
+              onClick={handleComplete}
+              disabled={elapsedSeconds < 1}
+              style={{
+                ...activePrimary,
+                opacity: elapsedSeconds < 1 ? 0.35 : 1,
+                cursor: elapsedSeconds < 1 ? 'default' : 'pointer',
+              }}
+            >
+              {glass ? 'LOG' : 'Log Complete'}
+            </button>
+          </div>
+        )}
 
-      {phase === 'done' && (
-        <button onClick={onClose} style={primaryBtn}>
-          Done
-        </button>
-      )}
+        {phase === 'logging' && (
+          <button disabled style={{ ...activePrimary, opacity: 0.5, cursor: 'default' }}>
+            Logging…
+          </button>
+        )}
 
-      {phase === 'error' && (
-        <div style={{ display: 'flex', gap: '10px' }}>
-          <button onClick={onClose} style={secondaryBtn}>
-            Close
+        {phase === 'done' && (
+          <button onClick={onClose} style={activePrimary}>
+            Done
           </button>
-          <button onClick={handleComplete} style={primaryBtn}>
-            Retry
-          </button>
-        </div>
-      )}
-    </>
-  );
+        )}
+
+        {phase === 'error' && (
+          <div style={{ display: 'flex', gap: '10px' }}>
+            <button onClick={onClose} style={activeSecondary}>
+              Close
+            </button>
+            <button onClick={handleComplete} style={activePrimary}>
+              Retry
+            </button>
+          </div>
+        )}
+      </>
+    );
+  };
 
   // Full-screen experience for both preset (2 KM / 3 KM) and open-ended (Start) sessions
   if (isFullscreen) {
     const showArc = progress > 0.001;
-    const baselineY = PLOT_TOP + PLOT_H;
-    const marker = chartPoint(openProgress);
-    const hasOpenCurve = openProgress > 0.001;
-    const activeOpenPath = hasOpenCurve ? buildCurvePath(openProgress, 100) : '';
-    const activeOpenArea = hasOpenCurve
-      ? `${activeOpenPath} L${marker.x.toFixed(2)},${baselineY} L${PLOT_LEFT},${baselineY} Z`
-      : '';
-    const xTicks = [0, 1, 2, 3, 4, 5];
-    const yTicks = [0, 15, 30, 45, 60].map(m => ({
-      label: m === 0 ? '0' : `${m}M`,
-      y: PLOT_TOP + (1 - m / OPEN_MAX_MINUTES) * PLOT_H,
-    }));
+    const rawLoopProgress = phase === 'warmingUp' ? 0 : currentLiveMs / OPEN_MAX_MS;
+    const lapNumber = Math.floor(rawLoopProgress) + 1;
+    const loopProgress =
+      rawLoopProgress > 0 && rawLoopProgress % 1 === 0 ? 1 : rawLoopProgress % 1;
+    const hasLoopProgress = rawLoopProgress > 0.001;
+    const loopDashOffset = LOOP_PERIMETER * (1 - loopProgress);
+    const loopMarker = loopPoint(loopProgress);
 
     return (
       <div
@@ -507,65 +612,65 @@ const CrossTrainerTimer: React.FC<Props> = ({ onClose, onLog }) => {
           }
         `}</style>
 
-        <div
-          style={{
-            maxWidth: 440,
-            width: '100%',
-            minHeight: '100%',
-            margin: '0 auto',
-            padding: 'calc(20px + env(safe-area-inset-top)) 24px calc(32px + env(safe-area-inset-bottom))',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-          }}
-        >
-          {/* Top header */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <p
-              style={{
-                fontSize: '13px',
-                fontWeight: 900,
-                color: '#000000',
-                letterSpacing: '0.2em',
-                textTransform: 'uppercase',
-                margin: 0,
-              }}
-            >
-              {isPreset ? `Cross Trainer · ${targetKm} KM` : 'Cross Trainer'}
-            </p>
-            <button
-              onClick={onClose}
-              style={{
-                background: 'none',
-                border: 'none',
-                minWidth: 44,
-                minHeight: 44,
-                marginRight: -10,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
-                color: '#000000',
-              }}
-              aria-label="Close"
-            >
-              <X size={22} strokeWidth={2} />
-            </button>
-          </div>
-
-          {/* Center stage: hero visual + timer + distance */}
+        {isPreset ? (
           <div
             style={{
-              flex: 1,
+              maxWidth: 440,
+              width: '100%',
+              minHeight: '100%',
+              margin: '0 auto',
+              padding: 'calc(20px + env(safe-area-inset-top)) 24px calc(32px + env(safe-area-inset-bottom))',
               display: 'flex',
               flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: '20px 0 28px',
+              justifyContent: 'space-between',
             }}
           >
-            {isPreset ? (
-              /* Preset Mode: Monochrome Progress Circle */
+            {/* Top header */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <p
+                style={{
+                  fontSize: '13px',
+                  fontWeight: 900,
+                  color: '#000000',
+                  letterSpacing: '0.2em',
+                  textTransform: 'uppercase',
+                  margin: 0,
+                }}
+              >
+                {`Cross Trainer · ${targetKm} KM`}
+              </p>
+              <button
+                onClick={onClose}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  minWidth: 44,
+                  minHeight: 44,
+                  marginRight: -10,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                  color: '#000000',
+                }}
+                aria-label="Close"
+              >
+                <X size={22} strokeWidth={2} />
+              </button>
+            </div>
+
+            {/* Center stage: hero circle + timer + distance */}
+            <div
+              style={{
+                flex: 1,
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '20px 0 28px',
+              }}
+            >
+              {/* Preset Mode: Monochrome Progress Circle */}
               <div
                 style={{
                   position: 'relative',
@@ -673,243 +778,25 @@ const CrossTrainerTimer: React.FC<Props> = ({ onClose, onLog }) => {
                   </span>
                 </div>
               </div>
-            ) : (
-              /* Open-Ended Start Mode: Smoothed Distance vs Time Chart (max 5 KM / 60 MIN) */
-              <div style={{ width: '100%', marginBottom: 24 }}>
-                <svg
-                  width="100%"
-                  viewBox={`0 0 ${CHART_W} ${CHART_H}`}
-                  style={{ display: 'block', overflow: 'visible' }}
-                  aria-label="Distance versus time progress chart"
-                >
-                  <defs>
-                    <linearGradient id="ct-area-grad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#000000" stopOpacity="0.14" />
-                      <stop offset="100%" stopColor="#000000" stopOpacity="0.0" />
-                    </linearGradient>
-                    <linearGradient id="ct-beam-grad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#000000" stopOpacity="0.14" />
-                      <stop offset="100%" stopColor="#000000" stopOpacity="0.01" />
-                    </linearGradient>
-                    <linearGradient id="ct-dropline-grad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#000000" stopOpacity="0.55" />
-                      <stop offset="100%" stopColor="#000000" stopOpacity="0.12" />
-                    </linearGradient>
-                  </defs>
 
-                  {/* Vertical dotted grid lines at 1, 2, 3, 4, 5 KM */}
-                  {xTicks.slice(1).map(kmVal => {
-                    const gx = PLOT_LEFT + (kmVal / OPEN_MAX_KM) * PLOT_W;
-                    return (
-                      <line
-                        key={kmVal}
-                        x1={gx}
-                        y1={PLOT_TOP}
-                        x2={gx}
-                        y2={baselineY}
-                        stroke="rgba(0,0,0,0.08)"
-                        strokeWidth={1}
-                        strokeDasharray="2 5"
-                      />
-                    );
-                  })}
-
-                  {/* Y-axis 15-min time markers (no horizontal grid lines) */}
-                  {yTicks.map(t => (
-                    <text
-                      key={t.label}
-                      x={PLOT_LEFT - 6}
-                      y={t.y + 3}
-                      textAnchor="end"
-                      fill="rgba(0,0,0,0.34)"
-                      fontSize="8.5"
-                      fontWeight="700"
-                      letterSpacing="0.08em"
-                      style={{ fontVariantNumeric: 'tabular-nums' }}
-                    >
-                      {t.label}
-                    </text>
-                  ))}
-
-                  {/* Bottom baseline */}
-                  <line
-                    x1={PLOT_LEFT}
-                    y1={baselineY}
-                    x2={PLOT_LEFT + PLOT_W}
-                    y2={baselineY}
-                    stroke="rgba(0,0,0,0.14)"
-                    strokeWidth={1}
-                  />
-
-                  {/* X-axis 1 KM distance labels */}
-                  {xTicks.map(kmVal => {
-                    const tx = PLOT_LEFT + (kmVal / OPEN_MAX_KM) * PLOT_W;
-                    return (
-                      <text
-                        key={kmVal}
-                        x={tx}
-                        y={CHART_H - 6}
-                        textAnchor={kmVal === 0 ? 'start' : kmVal === OPEN_MAX_KM ? 'end' : 'middle'}
-                        fill="rgba(0,0,0,0.34)"
-                        fontSize="8.5"
-                        fontWeight="700"
-                        letterSpacing="0.08em"
-                        style={{ fontVariantNumeric: 'tabular-nums' }}
+              {/* Timer & Distance readout below the hero visual */}
+              {(phase === 'logging' || phase === 'done' || phase === 'error') ? (
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                  {phase === 'error' ? (
+                    <>
+                      <X size={36} strokeWidth={2.5} color="#b02828" />
+                      <div
+                        style={{
+                          marginTop: 10,
+                          fontSize: '1.25rem',
+                          fontWeight: 900,
+                          letterSpacing: '0.08em',
+                          color: '#b02828',
+                          textTransform: 'uppercase',
+                        }}
                       >
-                        {kmVal === 0 ? '0' : `${kmVal}KM`}
-                      </text>
-                    );
-                  })}
-
-                  {/* Faint full 0–60m / 0–5km target trajectory curve */}
-                  <path
-                    d={FULL_GUIDE_PATH}
-                    fill="none"
-                    stroke="rgba(0,0,0,0.09)"
-                    strokeWidth={1.5}
-                    strokeLinecap="round"
-                  />
-
-                  {/* Subtle gradient fill under elapsed progress curve */}
-                  {hasOpenCurve && (
-                    <path d={activeOpenArea} fill="url(#ct-area-grad)" />
-                  )}
-
-                  {/* Horizontal dashed reference line at current progress level */}
-                  {hasOpenCurve && (
-                    <line
-                      x1={PLOT_LEFT}
-                      y1={marker.y}
-                      x2={PLOT_LEFT + PLOT_W}
-                      y2={marker.y}
-                      stroke="rgba(0,0,0,0.18)"
-                      strokeWidth={1}
-                      strokeDasharray="4 4"
-                    />
-                  )}
-
-                  {/* Vertical dropdown beam + drop line from active marker to X-axis */}
-                  {hasOpenCurve && (
-                    <g>
-                      <rect
-                        x={marker.x - 9}
-                        y={marker.y}
-                        width={18}
-                        height={Math.max(0, baselineY - marker.y)}
-                        fill="url(#ct-beam-grad)"
-                      />
-                      <line
-                        x1={marker.x}
-                        y1={marker.y}
-                        x2={marker.x}
-                        y2={baselineY}
-                        stroke="url(#ct-dropline-grad)"
-                        strokeWidth={1.5}
-                      />
-                    </g>
-                  )}
-
-                  {/* Active elapsed curved line */}
-                  {hasOpenCurve && (
-                    <path
-                      d={activeOpenPath}
-                      fill="none"
-                      stroke="#000000"
-                      strokeWidth={2.5}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  )}
-
-                  {/* Active marker dot with outer halo */}
-                  <g>
-                    <circle
-                      cx={marker.x}
-                      cy={marker.y}
-                      r={10}
-                      fill="rgba(0,0,0,0.10)"
-                      className={!hasOpenCurve && phase === 'warmingUp' ? 'ct-warmup-tick' : undefined}
-                    />
-                    <circle
-                      cx={marker.x}
-                      cy={marker.y}
-                      r={4.5}
-                      fill="#FFFFFF"
-                      stroke="#000000"
-                      strokeWidth={2.5}
-                    />
-                  </g>
-                </svg>
-              </div>
-            )}
-
-            {/* Timer & Distance readout below the hero visual */}
-            {(phase === 'logging' || phase === 'done' || phase === 'error') ? (
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                {phase === 'error' ? (
-                  <>
-                    <X size={36} strokeWidth={2.5} color="#b02828" />
-                    <div
-                      style={{
-                        marginTop: 10,
-                        fontSize: '1.25rem',
-                        fontWeight: 900,
-                        letterSpacing: '0.08em',
-                        color: '#b02828',
-                        textTransform: 'uppercase',
-                      }}
-                    >
-                      Log failed
-                    </div>
-                    <div
-                      style={{
-                        marginTop: 6,
-                        fontSize: '10px',
-                        fontWeight: 700,
-                        letterSpacing: '0.15em',
-                        color: 'rgba(0,0,0,0.4)',
-                        textTransform: 'uppercase',
-                        textAlign: 'center',
-                      }}
-                    >
-                      Nothing was saved to Supabase
-                      <br />
-                      Check your connection and retry
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <Check
-                      size={36}
-                      strokeWidth={2.5}
-                      color={phase === 'logging' ? 'rgba(0,0,0,0.25)' : '#000000'}
-                    />
-                    <div
-                      style={{
-                        marginTop: 10,
-                        fontSize: '2.75rem',
-                        fontWeight: 900,
-                        letterSpacing: '-0.02em',
-                        color: '#000000',
-                        lineHeight: 1,
-                        fontVariantNumeric: 'tabular-nums',
-                      }}
-                    >
-                      {resultKm.toFixed(2)} KM
-                    </div>
-                    <div
-                      style={{
-                        marginTop: 10,
-                        fontSize: '10px',
-                        fontWeight: 900,
-                        letterSpacing: '0.2em',
-                        color: '#000000',
-                        textTransform: 'uppercase',
-                      }}
-                    >
-                      {phase === 'logging' ? 'Logging…' : 'Cross Trainer logged'}
-                    </div>
-                    {phase === 'done' && (
+                        Log failed
+                      </div>
                       <div
                         style={{
                           marginTop: 6,
@@ -921,69 +808,528 @@ const CrossTrainerTimer: React.FC<Props> = ({ onClose, onLog }) => {
                           textAlign: 'center',
                         }}
                       >
-                        Saved to Supabase
+                        Nothing was saved to Supabase
                         <br />
-                        {isPreset ? `${timeStr} left` : `${timeStr} elapsed`} · 1 km = {MINUTES_PER_KM} min
+                        Check your connection and retry
                       </div>
-                    )}
-                  </>
-                )}
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                <div
-                  style={{
-                    fontSize: '3.25rem',
-                    fontWeight: 900,
-                    letterSpacing: '-0.02em',
-                    color: '#000000',
-                    lineHeight: 1,
-                    fontVariantNumeric: 'tabular-nums',
-                  }}
-                >
-                  {timeStr}
+                    </>
+                  ) : (
+                    <>
+                      <Check
+                        size={36}
+                        strokeWidth={2.5}
+                        color={phase === 'logging' ? 'rgba(0,0,0,0.25)' : '#000000'}
+                      />
+                      <div
+                        style={{
+                          marginTop: 10,
+                          fontSize: '2.75rem',
+                          fontWeight: 900,
+                          letterSpacing: '-0.02em',
+                          color: '#000000',
+                          lineHeight: 1,
+                          fontVariantNumeric: 'tabular-nums',
+                        }}
+                      >
+                        {resultKm.toFixed(2)} KM
+                      </div>
+                      <div
+                        style={{
+                          marginTop: 10,
+                          fontSize: '10px',
+                          fontWeight: 900,
+                          letterSpacing: '0.2em',
+                          color: '#000000',
+                          textTransform: 'uppercase',
+                        }}
+                      >
+                        {phase === 'logging' ? 'Logging…' : 'Cross Trainer logged'}
+                      </div>
+                      {phase === 'done' && (
+                        <div
+                          style={{
+                            marginTop: 6,
+                            fontSize: '10px',
+                            fontWeight: 700,
+                            letterSpacing: '0.15em',
+                            color: 'rgba(0,0,0,0.4)',
+                            textTransform: 'uppercase',
+                            textAlign: 'center',
+                          }}
+                        >
+                          Saved to Supabase
+                          <br />
+                          {`${timeStr} left`} · 1 km = {MINUTES_PER_KM} min
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
-                <div
-                  style={{
-                    marginTop: 12,
-                    fontSize: '1.25rem',
-                    fontWeight: 800,
-                    letterSpacing: '0.08em',
-                    color: '#000000',
-                    textTransform: 'uppercase',
-                    fontVariantNumeric: 'tabular-nums',
-                  }}
-                >
-                  {isPreset
-                    ? (phase === 'warmingUp' ? `${targetKm?.toFixed(2)} KM` : `${km.toFixed(2)} KM`)
-                    : `${km.toFixed(2)} KM`}
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                  <div
+                    style={{
+                      fontSize: '3.25rem',
+                      fontWeight: 900,
+                      letterSpacing: '-0.02em',
+                      color: '#000000',
+                      lineHeight: 1,
+                      fontVariantNumeric: 'tabular-nums',
+                    }}
+                  >
+                    {timeStr}
+                  </div>
+                  <div
+                    style={{
+                      marginTop: 12,
+                      fontSize: '1.25rem',
+                      fontWeight: 800,
+                      letterSpacing: '0.08em',
+                      color: '#000000',
+                      textTransform: 'uppercase',
+                      fontVariantNumeric: 'tabular-nums',
+                    }}
+                  >
+                    {phase === 'warmingUp' ? `${targetKm?.toFixed(2)} KM` : `${km.toFixed(2)} KM`}
+                  </div>
+                  <div
+                    style={{
+                      marginTop: 6,
+                      fontSize: '10px',
+                      fontWeight: 700,
+                      letterSpacing: '0.2em',
+                      color: 'rgba(0,0,0,0.38)',
+                      textTransform: 'uppercase',
+                      textAlign: 'center',
+                    }}
+                  >
+                    {phase === 'warmingUp'
+                      ? `WARM UP · TARGET ${targetKm} KM`
+                      : `${phase === 'paused' ? 'Paused · ' : ''}remaining · ${coveredKm.toFixed(2)} / ${targetKm?.toFixed(2)} km`}
+                  </div>
                 </div>
-                <div
-                  style={{
-                    marginTop: 6,
-                    fontSize: '10px',
-                    fontWeight: 700,
-                    letterSpacing: '0.2em',
-                    color: 'rgba(0,0,0,0.38)',
-                    textTransform: 'uppercase',
-                    textAlign: 'center',
-                  }}
-                >
-                  {isPreset
-                    ? (phase === 'warmingUp'
-                        ? `WARM UP · TARGET ${targetKm} KM`
-                        : `${phase === 'paused' ? 'Paused · ' : ''}remaining · ${coveredKm.toFixed(2)} / ${targetKm?.toFixed(2)} km`)
-                    : `${phase === 'paused' ? 'Paused · ' : ''}${phase === 'warmingUp' ? 'WARM UP' : 'elapsed'} · 1 km = ${MINUTES_PER_KM} min`}
-                </div>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
 
-          {/* Bottom thumb-zone controls */}
-          <div style={{ width: '100%' }}>
-            {renderControls()}
+            {/* Bottom thumb-zone controls */}
+            <div style={{ width: '100%' }}>
+              {renderControls()}
+            </div>
           </div>
-        </div>
+        ) : (
+          /* Open-Ended Start Mode: Full-height Cross Trainer Background + 5 KM Loop Circuit + Bottom Timer & Glass Pills */
+          <div
+            style={{
+              position: 'relative',
+              width: '100%',
+              minHeight: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              overflow: 'hidden',
+            }}
+          >
+            {/* Concrete Cross Trainer photo background extending almost full page */}
+            <div
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                right: 0,
+                height: '95%',
+                pointerEvents: 'none',
+                overflow: 'hidden',
+              }}
+            >
+              <img
+                src={CROSS_TRAINER_BG_URL}
+                alt=""
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'cover',
+                  objectPosition: 'center center',
+                  pointerEvents: 'none',
+                  userSelect: 'none',
+                }}
+              />
+              <div
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  background:
+                    'linear-gradient(to bottom, rgba(242,242,237,0.82) 0%, rgba(242,242,237,0.52) 13%, rgba(242,242,237,0.14) 28%, rgba(242,242,237,0.04) 70%, rgba(242,242,237,0.58) 89%, #F2F2ED 100%)',
+                  pointerEvents: 'none',
+                }}
+              />
+            </div>
+
+            {/* Foreground Layout */}
+            <div
+              style={{
+                position: 'relative',
+                zIndex: 1,
+                maxWidth: 440,
+                width: '100%',
+                flex: 1,
+                margin: '0 auto',
+                padding: 'calc(20px + env(safe-area-inset-top)) 24px calc(32px + env(safe-area-inset-bottom))',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+              }}
+            >
+              {/* Top: Header + 5 KM Loop Circuit */}
+              <div>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    marginBottom: 18,
+                  }}
+                >
+                  <p
+                    style={{
+                      fontFamily: "'Inter Variable', 'Inter', system-ui, sans-serif",
+                      fontSize: '26px',
+                      fontWeight: 400,
+                      color: '#1a1a1a',
+                      letterSpacing: '0.04em',
+                      lineHeight: 1.05,
+                      textTransform: 'uppercase',
+                      margin: 0,
+                    }}
+                  >
+                    Cross Trainer
+                  </p>
+                  <button
+                    onClick={onClose}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      minWidth: 44,
+                      minHeight: 44,
+                      marginRight: -10,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                      color: '#1a1a1a',
+                    }}
+                    aria-label="Close"
+                  >
+                    <X size={24} strokeWidth={1.8} />
+                  </button>
+                </div>
+
+                {/* 5 KM Loop Circuit with 1 KM tick lines & live center distance */}
+                <div
+                  style={{
+                    position: 'relative',
+                    width: '100%',
+                    maxWidth: 392,
+                    margin: '12px auto 0',
+                  }}
+                >
+                  <svg
+                    width="100%"
+                    viewBox={`0 0 ${LOOP_W} ${LOOP_H}`}
+                    style={{ display: 'block', overflow: 'visible' }}
+                    aria-label="5 kilometre loop circuit progress"
+                  >
+                    {/* Soft luminous track bed to separate circuit cleanly from concrete photo */}
+                    <path
+                      d={LOOP_PATH}
+                      fill="rgba(242,242,237,0.42)"
+                      stroke="rgba(255,255,255,0.55)"
+                      strokeWidth={12}
+                      strokeLinejoin="round"
+                    />
+
+                    {/* Base circuit track */}
+                    <path
+                      d={LOOP_PATH}
+                      fill="none"
+                      stroke="rgba(0,0,0,0.22)"
+                      strokeWidth={3.5}
+                      strokeLinejoin="round"
+                    />
+
+                    {/* Active clockwise progress stroke */}
+                    {hasLoopProgress && (
+                      <path
+                        d={LOOP_PATH}
+                        fill="none"
+                        stroke="#000000"
+                        strokeWidth={4.5}
+                        strokeLinecap="round"
+                        strokeDasharray={LOOP_PERIMETER}
+                        strokeDashoffset={loopDashOffset}
+                        style={{
+                          transition: 'stroke-dashoffset 0.2s linear',
+                        }}
+                      />
+                    )}
+
+                    {/* 1 KM marker lines & labels around the 5 KM loop */}
+                    {LOOP_KM_TICKS.map(tick => {
+                      const isStart = tick.kmVal === 0;
+                      const reached =
+                        lapNumber > 1 ||
+                        (isStart ? rawLoopProgress >= 1 : km >= tick.kmVal);
+                      const innerLen = isStart ? 8 : 6.5;
+                      const outerLen = isStart ? 9 : 7.5;
+                      const x1 = tick.x - tick.nx * innerLen;
+                      const y1 = tick.y - tick.ny * innerLen;
+                      const x2 = tick.x + tick.nx * outerLen;
+                      const y2 = tick.y + tick.ny * outerLen;
+                      const lx = tick.x + tick.nx * 20;
+                      const ly = tick.y + tick.ny * 19;
+                      const anchor =
+                        Math.abs(tick.nx) < 0.25
+                          ? 'middle'
+                          : tick.nx > 0
+                            ? 'start'
+                            : 'end';
+
+                      return (
+                        <g key={tick.kmVal}>
+                          <line
+                            x1={x1}
+                            y1={y1}
+                            x2={x2}
+                            y2={y2}
+                            stroke={reached ? '#000000' : 'rgba(0,0,0,0.42)'}
+                            strokeWidth={isStart ? 2.2 : 1.5}
+                            strokeLinecap="round"
+                          />
+                          <text
+                            x={lx}
+                            y={ly}
+                            textAnchor={anchor}
+                            dominantBaseline="central"
+                            fill={reached ? '#000000' : 'rgba(0,0,0,0.58)'}
+                            fontSize="9"
+                            fontWeight={reached ? '900' : '700'}
+                            letterSpacing="0.08em"
+                            style={{ fontVariantNumeric: 'tabular-nums' }}
+                          >
+                            {tick.label}
+                          </text>
+                        </g>
+                      );
+                    })}
+
+                    {/* Live position marker on the loop */}
+                    <g>
+                      <circle
+                        cx={loopMarker.x}
+                        cy={loopMarker.y}
+                        r={10.5}
+                        fill="rgba(0,0,0,0.14)"
+                        className={!hasLoopProgress && phase === 'warmingUp' ? 'ct-warmup-tick' : undefined}
+                      />
+                      <circle
+                        cx={loopMarker.x}
+                        cy={loopMarker.y}
+                        r={5}
+                        fill="#FFFFFF"
+                        stroke="#000000"
+                        strokeWidth={2.75}
+                      />
+                    </g>
+                  </svg>
+
+                  {/* Center of the loop: live distance ticking along */}
+                  <div
+                    style={{
+                      position: 'absolute',
+                      left: '50%',
+                      top: `${(LOOP_CY / LOOP_H) * 100}%`,
+                      transform: 'translate(-50%, -50%)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      pointerEvents: 'none',
+                      textAlign: 'center',
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: '9px',
+                        fontWeight: 800,
+                        letterSpacing: '0.2em',
+                        color: 'rgba(0,0,0,0.55)',
+                        textTransform: 'uppercase',
+                        marginBottom: 4,
+                      }}
+                    >
+                      {lapNumber > 1 ? `LAP ${lapNumber} · 5 KM` : 'DISTANCE'}
+                    </span>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'baseline',
+                        gap: 5,
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontSize: '2.35rem',
+                          fontWeight: 900,
+                          letterSpacing: '-0.03em',
+                          color: '#000000',
+                          lineHeight: 1,
+                          fontVariantNumeric: 'tabular-nums',
+                        }}
+                      >
+                        {km.toFixed(2)}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: '0.85rem',
+                          fontWeight: 800,
+                          letterSpacing: '0.1em',
+                          color: 'rgba(0,0,0,0.72)',
+                          textTransform: 'uppercase',
+                        }}
+                      >
+                        KM
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Bottom: Timer sitting just above Glassmorphic Pause & LOG pills */}
+              <div style={{ width: '100%' }}>
+                {(phase === 'logging' || phase === 'done' || phase === 'error') ? (
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      marginBottom: 24,
+                    }}
+                  >
+                    {phase === 'error' ? (
+                      <>
+                        <X size={36} strokeWidth={2.5} color="#b02828" />
+                        <div
+                          style={{
+                            marginTop: 10,
+                            fontSize: '1.25rem',
+                            fontWeight: 900,
+                            letterSpacing: '0.08em',
+                            color: '#b02828',
+                            textTransform: 'uppercase',
+                          }}
+                        >
+                          Log failed
+                        </div>
+                        <div
+                          style={{
+                            marginTop: 6,
+                            fontSize: '10px',
+                            fontWeight: 700,
+                            letterSpacing: '0.15em',
+                            color: 'rgba(0,0,0,0.45)',
+                            textTransform: 'uppercase',
+                            textAlign: 'center',
+                          }}
+                        >
+                          Nothing was saved to Supabase
+                          <br />
+                          Check your connection and retry
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <Check
+                          size={36}
+                          strokeWidth={2.5}
+                          color={phase === 'logging' ? 'rgba(0,0,0,0.25)' : '#000000'}
+                        />
+                        <div
+                          style={{
+                            marginTop: 10,
+                            fontSize: '2.75rem',
+                            fontWeight: 900,
+                            letterSpacing: '-0.02em',
+                            color: '#000000',
+                            lineHeight: 1,
+                            fontVariantNumeric: 'tabular-nums',
+                          }}
+                        >
+                          {resultKm.toFixed(2)} KM
+                        </div>
+                        <div
+                          style={{
+                            marginTop: 10,
+                            fontSize: '10px',
+                            fontWeight: 900,
+                            letterSpacing: '0.2em',
+                            color: '#000000',
+                            textTransform: 'uppercase',
+                          }}
+                        >
+                          {phase === 'logging' ? 'Logging…' : 'Cross Trainer logged'}
+                        </div>
+                        {phase === 'done' && (
+                          <div
+                            style={{
+                              marginTop: 6,
+                              fontSize: '10px',
+                              fontWeight: 700,
+                              letterSpacing: '0.15em',
+                              color: 'rgba(0,0,0,0.45)',
+                              textTransform: 'uppercase',
+                              textAlign: 'center',
+                            }}
+                          >
+                            Saved to Supabase
+                            <br />
+                            {`${timeStr} elapsed`} · 1 km = {MINUTES_PER_KM} min
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'center',
+                      marginBottom: 20,
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: '3.25rem',
+                        fontWeight: 900,
+                        letterSpacing: '-0.02em',
+                        color: '#000000',
+                        lineHeight: 1,
+                        fontVariantNumeric: 'tabular-nums',
+                      }}
+                    >
+                      {timeStr}
+                    </div>
+                  </div>
+                )}
+
+                {/* Bottom glassmorphic thumb-zone controls */}
+                <div style={{ width: '100%' }}>
+                  {renderControls(true)}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
